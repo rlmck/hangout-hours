@@ -112,8 +112,11 @@ Closed days are greyed out in the rota and nobody can be put on them. Then redep
 No code change needed. In the app, open **Rota** → tap the day, then:
 
 - **Close the wall this day** (bank holiday, repairs): optionally add a reason. Anyone on the rota that day is taken off.
-- **Open the wall this day** (on a usually-closed day such as a Friday) or **Change the shift times this day**: set the shift
-  start and end (30 minutes before opening to 30 minutes after closing). Everyone on gets those hours.
+- **Fridays and other usually-closed days:** tap **Open for a shift** (it suggests the usual weekday or weekend times), or
+  just tap a name and the day opens with those times and puts them on. **Choose different times** lets you set them.
+  Logging a shift on a closed day from **Log hours** opens the day too.
+- **Change the shift times:** set the shift start and end for that day (30 minutes before opening to 30 minutes after
+  closing). Everyone on gets those hours.
 - **Back to the usual** undoes either.
 
 Any day can be changed, including past days (to fill in what really happened); changing a past day changes hours and pay.
@@ -147,10 +150,12 @@ const RATES = [
 
 ## Getting around
 
-The home screen tiles open each screen (including **Pay**); the bar along the bottom (Home, Rota, Log hours, Hours, Costs) is always there
-too. The phone's back button or swipe, and the browser's Back button, close the current screen or pop-up sheet
-rather than leaving the app. Each screen has its own address (e.g. `…/hangout-hours/#rota`), so a reload stays on it.
-This all lives in the "navigation" section of `app.js` and uses the browser's history; no extra files.
+- **Home:** your next shift (with its pay), who's on today and the next two days, a **Log hours** button, and four tiles of
+  the same size: **Rota** (shifts booked ahead), **Hours** (this month), **Pay** (owed to you) and **Costs** (to pay back to you).
+- **Bottom bar:** Home, Rota, Log hours, Hours, Pay. Costs is on the home screen; every entry ("History") is linked from Hours.
+- The phone's back button or swipe, and the browser's Back button, close the current screen or pop-up sheet
+  rather than leaving the app. Each screen has its own address (e.g. `…/hangout-hours/#rota`), so a reload stays on it.
+  This all lives in the "navigation" section of `app.js` and uses the browser's history; no extra files.
 
 ## Export to CSV / move to Google Sheets
 
