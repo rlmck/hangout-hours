@@ -109,6 +109,8 @@ for (const name of STAFF) {
   } else pins[name] = null;
   await sql(ref, "insert into public.profiles (user_id, name) values (" + lit(user.id) + ", " + lit(name) + ") on conflict (user_id) do update set name = excluded.name;");
 }
+// Patrick records pay and reimbursements, unless someone already has that job.
+await sql(ref, "update public.profiles set payroll = true where name = 'Patrick' and not exists (select 1 from public.profiles where payroll);");
 
 /* 6. import the old Apps Script data (only into empty tables) */
 const seed = JSON.parse(readFileSync(new URL("seed.json", here), "utf8"));

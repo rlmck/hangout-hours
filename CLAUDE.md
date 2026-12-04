@@ -3,7 +3,7 @@
 Read this file and `README.md` before changing anything.
 
 ## What it is
-A small installable web app (PWA) for The Hangout Climbing staff (Ross, Baz, Patrick) to plan the rota, log hours and track out-of-pocket costs.
+A small installable web app (PWA) for The Hangout Climbing staff (Ross, Baz, Patrick) to plan the rota, log hours, work out pay and track out-of-pocket costs.
 
 - **Live:** https://rlmck.github.io/hangout-hours/ (GitHub Pages, repo `rlmck/hangout-hours`, branch `main`)
 - **Backend:** Supabase free tier, project `hangout-hours` (London). Postgres + Auth only. No Storage, no Edge Functions.
@@ -17,7 +17,7 @@ A small installable web app (PWA) for The Hangout Climbing staff (Ross, Baz, Pat
 - `setup/schema.sql` must stay **safe to re-run and never delete data**.
 - After any permission or schema change, run `node setup/check.mjs` against the live database.
 - **Never commit or print secrets:** `setup/*.local.*` (PINs, DB login), `setup/.token`, Supabase access tokens. The key in `config.js` is the public one and is fine.
-- **Pushing to `main` puts it live.** Don't push; Ross reviews and pushes.
+- **Pushing to `main` puts it live.** Ross's rule (Dec 2026): Claude commits and pushes straight to `main` itself; no need to wait for Ross to test.
 - Don't change live data or the live Supabase project without Ross saying so.
 - Maintainable by one volunteer in a few hours a week. Cheap and reversible.
 - **British English** in all copy and docs.
@@ -26,7 +26,7 @@ A small installable web app (PWA) for The Hangout Climbing staff (Ross, Baz, Pat
 | File | What it is |
 | --- | --- |
 | `index.html` | Layout and styles (colour variables per person) |
-| `app.js` | Screens and logic. `PEOPLE`, `CATS`, `PATTERNS` (shift hours by date) |
+| `app.js` | Screens and logic. `PEOPLE`, `CATS`, `PATTERNS` (shift hours by date), `RATES` (pay rates by date) |
 | `api.js` | All data access |
 | `export.js` | CSV downloads and "Export all data" |
 | `config.js` | Supabase URL + public key |
@@ -37,6 +37,7 @@ A small installable web app (PWA) for The Hangout Climbing staff (Ross, Baz, Pat
 
 ## Changing things
 - **Shift hours:** add one line to `PATTERNS` in `app.js` with the start date. Never edit old lines (keeps past totals unchanged).
+- **Pay rates:** add one line to `RATES` in `app.js` with the start date. Never edit old lines (keeps past pay unchanged). Only shifts and events are paid; other work is sweat equity.
 - **Adding a person:** follow "Add a person" in `README.md` (database constraints, `PEOPLE`, colours, `schema.sql`, `provision.mjs`).
 - Update `README.md` when behaviour changes.
 

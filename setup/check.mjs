@@ -56,8 +56,35 @@ ok((await closeAsApp(T.Patrick)).ok, "Patrick can close a day");
 ok((await closeAsApp(T.Baz)).ok, "closing an already-closed day doesn't fail");
 ok(!(await rest(T.Baz, "POST", "closures", { date: "2099-06-02", created_by: "00000000-0000-0000-0000-000000000000" })).ok, "closures can't claim someone else closed it");
 ok(!(await rest(null, "POST", "closures", { date: "2099-06-03" })).ok, "signed-out visitors can't close a day");
+// day changes: anyone can open a closed day with different shift times (same calls as api.setDay)
+const opened = await rest(T.Baz, "PATCH", "closures?date=eq." + D, { reason: "check", shift_start: "15:30", shift_end: "22:00" });
+ok(opened.ok && opened.data.length === 1, "Baz can change a day to open 15:30–22:00");
+ok(!(await rest(T.Baz, "PATCH", "closures?date=eq." + D, { shift_start: "22:00", shift_end: "15:30" })).ok, "a shift can't end before it starts");
+ok(!(await rest(T.Baz, "PATCH", "closures?date=eq." + D, { created_by: null })).ok, "nobody can change who made a day change");
 const reopen = await rest(T.Ross, "DELETE", "closures?date=eq." + D);
-ok(reopen.ok && reopen.data.length === 1, "Ross can reopen it");
+ok(reopen.ok && reopen.data.length === 1, "Ross can put it back to normal");
+
+// events: shared like the rota, but only you can change your own hours on one
+const ev = await rest(T.Baz, "POST", "events", { date: D, title: "check party", start_time: "10:00", end_time: "13:00" });
+ok(ev.ok, "Baz can add an event");
+const evId = ev.data && ev.data[0] && ev.data[0].id;
+ok((await rest(T.Baz, "POST", "event_staff", { event_id: evId, person: "Ross" })).ok, "Baz can put Ross on the event");
+ok(!(await rest(T.Baz, "POST", "event_staff", { event_id: evId, person: "Baz", hours_override: 9 })).ok, "nobody can add themselves with made-up hours");
+ok((await rest(T.Baz, "PATCH", "event_staff?event_id=eq." + evId + "&person=eq.Ross", { hours_override: 9 })).data.length === 0, "Baz can't change Ross's event hours");
+ok((await rest(T.Ross, "PATCH", "event_staff?event_id=eq." + evId + "&person=eq.Ross", { hours_override: 3.5 })).data.length === 1, "Ross can change his own event hours");
+ok((await rest(T.Patrick, "PATCH", "events?id=eq." + evId, { title: "check party 2" })).data.length === 1, "Patrick can change the event");
+ok((await rest(T.Patrick, "DELETE", "events?id=eq." + evId)).data.length === 1, "Patrick can delete the event (and who was on it)");
+
+// payments: only payroll (Patrick)
+const P1 = { person: "Baz", paid_on: D, hours: 1, amount_gbp: 13.5, method: "bank" };
+ok(!(await rest(T.Baz, "POST", "payments", P1)).ok, "Baz can't record a payment");
+ok(!(await rest(T.Ross, "POST", "payments", { ...P1, person: "Ross" })).ok, "Ross can't record a payment to himself");
+const py = await rest(T.Patrick, "POST", "payments", { ...P1, note: "check" });
+ok(py.ok, "Patrick can record a payment");
+const pyId = py.data && py.data[0] && py.data[0].id;
+ok((await rest(T.Baz, "PATCH", "payments?id=eq." + pyId, { amount_gbp: 999 })).data.length === 0, "Baz can't change a payment");
+ok((await rest(T.Ross, "DELETE", "payments?id=eq." + pyId)).data.length === 0, "Ross can't delete a payment");
+ok((await rest(T.Patrick, "DELETE", "payments?id=eq." + pyId)).data.length === 1, "Patrick can delete it");
 
 // logs: own only
 const forged = await rest(T.Baz, "POST", "logs", { person: "Ross", date: D, category: "other", hours: 1 });
@@ -80,12 +107,17 @@ const c = await rest(T.Ross, "POST", "expenses", { person: "Ross", date: D, amou
 ok(c.ok, "Ross can add a cost");
 const cid = c.data && c.data[0] && c.data[0].id;
 const pay = { status: "reimbursed", reimbursed_at: new Date().toISOString(), reimbursed_method: "bank" };
-ok((await rest(T.Baz, "PATCH", "expenses?id=eq." + cid, pay)).data.length === 0, "Baz can't mark Ross's cost reimbursed");
+ok(!((await rest(T.Baz, "PATCH", "expenses?id=eq." + cid, pay)).data || []).length, "Baz can't mark Ross's cost reimbursed");
+ok(!(await rest(T.Ross, "PATCH", "expenses?id=eq." + cid, pay)).ok, "Ross can't mark his own cost reimbursed (only payroll)");
+ok(!(await rest(T.Patrick, "PATCH", "expenses?id=eq." + cid, { amount_gbp: 99 })).ok, "Patrick can't change the amount of Ross's cost");
+ok((await rest(T.Ross, "PATCH", "expenses?id=eq." + cid, { amount_gbp: 13 })).data.length === 1, "Ross can change his unpaid cost");
 ok(!(await rest(T.Baz, "POST", "expenses", { person: "Ross", date: D, amount_gbp: 1, description: "x" })).ok, "Baz can't add a cost as Ross");
 ok(!(await rest(T.Ross, "POST", "expenses", { person: "Ross", date: D, amount_gbp: 0, description: "x" })).ok, "£0 costs are refused");
-ok((await rest(T.Ross, "PATCH", "expenses?id=eq." + cid, pay)).data.length === 1, "Ross can mark it reimbursed (bank)");
+ok((await rest(T.Patrick, "PATCH", "expenses?id=eq." + cid, pay)).data.length === 1, "Patrick (payroll) can mark it reimbursed (bank)");
+ok(!(await rest(T.Ross, "PATCH", "expenses?id=eq." + cid, { amount_gbp: 50 })).ok, "Ross can't change a cost once it's reimbursed");
 ok((await rest(T.Ross, "DELETE", "expenses?id=eq." + cid)).data.length === 0, "a reimbursed cost can't be deleted");
-ok((await rest(T.Ross, "PATCH", "expenses?id=eq." + cid, { status: "unpaid", reimbursed_at: null, reimbursed_method: null })).data.length === 1, "Ross can undo it");
+ok(!(await rest(T.Ross, "PATCH", "expenses?id=eq." + cid, { status: "unpaid", reimbursed_at: null, reimbursed_method: null })).ok, "Ross can't undo it");
+ok((await rest(T.Patrick, "PATCH", "expenses?id=eq." + cid, { status: "unpaid", reimbursed_at: null, reimbursed_method: null })).data.length === 1, "Patrick can undo it");
 ok((await rest(T.Baz, "DELETE", "expenses?id=eq." + cid)).data.length === 0, "Baz can't delete Ross's cost");
 ok((await rest(T.Ross, "DELETE", "expenses?id=eq." + cid)).data.length === 1, "Ross can delete his unpaid cost");
 

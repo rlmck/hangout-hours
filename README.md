@@ -1,6 +1,6 @@
 # Hangout hours
 
-A small installable web app for the Hangout staff (Ross, Baz, Patrick) to plan the rota, log hours and track out-of-pocket costs.
+A small installable web app for the Hangout staff (Ross, Baz, Patrick) to plan the rota, log hours, work out pay and track out-of-pocket costs.
 
 - **Live app:** https://rlmck.github.io/hangout-hours/
 - **Frontend:** plain HTML/CSS/JS on GitHub Pages (this repo). No build step.
@@ -33,10 +33,13 @@ Public sign-ups are switched off, so nobody else can create an account.
 
 ## Who can do what (enforced in the database, not just the app)
 
-- Everyone signed in can **see** everything: hours, shifts, costs, rota.
+- Everyone signed in can **see** everything: hours, shifts, events, pay, payments, costs, rota.
 - Each person can only add/edit/delete **their own** logs, shift notes and costs.
-- **Rota:** anyone can put anyone on or off any day, and anyone can close or reopen a day.
-- **Costs:** only the person who logged a cost can mark it reimbursed or undo that. Costs can only be deleted while unpaid.
+- **Rota, past or future:** anyone can put anyone on or off any day, and anyone can close, open or change the shift times of a day.
+- **Events:** anyone can add, change or delete an event and choose who's working it. Only you can change your own hours on an event.
+- **Payroll (Patrick):** only people with `payroll` ticked in `profiles` (Patrick) can record, change or delete payments,
+  and mark costs reimbursed or undo that. To change who, edit the `payroll` column in Supabase → Table Editor → `profiles`.
+- **Costs:** the person who logged a cost can change it while it's unpaid, and delete it while it's unpaid.
 
 Run `node setup/check.mjs` to test this against the live database (it uses dates in 2099 and tidies up after itself).
 
@@ -70,6 +73,8 @@ alter table rota        drop constraint rota_person_check,         add constrain
 alter table shift_notes drop constraint shift_notes_person_check,  add constraint shift_notes_person_check  check (person in ('Ross','Baz','Patrick','Sam'));
 alter table logs        drop constraint logs_person_check,         add constraint logs_person_check         check (person in ('Ross','Baz','Patrick','Sam'));
 alter table expenses    drop constraint expenses_person_check,     add constraint expenses_person_check     check (person in ('Ross','Baz','Patrick','Sam'));
+alter table event_staff drop constraint event_staff_person_check,  add constraint event_staff_person_check  check (person in ('Ross','Baz','Patrick','Sam'));
+alter table payments    drop constraint payments_person_check,     add constraint payments_person_check     check (person in ('Ross','Baz','Patrick','Sam'));
 insert into profiles (user_id, name) select id, 'Sam' from auth.users where email = 'sam@hangout.local';
 ```
 
@@ -102,25 +107,56 @@ Older dates keep their old hours, so past totals never change. Each person on a 
 hours unless they've set their own hours on that shift (tap the day → "Change my hours or add a note").
 Closed days are greyed out in the rota and nobody can be put on them. Then redeploy.
 
-## Close a single day (bank holiday, private event, repairs)
+## Change a single day (closed, open on a usually-closed day, different hours)
 
-No code change needed: in the app, open **Rota** → tap the day → **Close the wall this day**, optionally add a reason,
-then **Close this day**. Anyone on the rota that day is taken off, and the day shows as closed for everyone.
-Tap it again → **Reopen this day** to undo. Only today and future days can be closed or reopened.
-These are stored in the `closures` table, separate from the weekly pattern above.
+No code change needed. In the app, open **Rota** → tap the day, then:
+
+- **Close the wall this day** (bank holiday, repairs): optionally add a reason. Anyone on the rota that day is taken off.
+- **Open the wall this day** (on a usually-closed day such as a Friday) or **Change the shift times this day**: set the shift
+  start and end (30 minutes before opening to 30 minutes after closing). Everyone on gets those hours.
+- **Back to the usual** undoes either.
+
+Any day can be changed, including past days (to fill in what really happened); changing a past day changes hours and pay.
+Changed days have a dotted underline on the rota. They're stored in the `closures` table (`shift_start`/`shift_end`
+empty = closed, filled in = open with those times), separate from the weekly pattern above.
+
+## Events (kids' parties, socials)
+
+Rota → tap the day → **Add an event**: title, start and end (including setting up and clearing up), and who's working it.
+Events show as a pink dot on the rota and are paid at the event rate, on top of any normal shift that day.
+Each person can change their own hours on an event (tap the event). Stored in `events` and `event_staff`.
+
+## Pay
+
+- **Paid:** shifts (rota) at £13.50 an hour and events at £27 an hour, once they've finished.
+- **Unpaid:** everything else logged (route setting, admin, website, maintenance…) is sweat equity, counted in hours only.
+- The **Pay** screen shows, per person: earned, paid so far, owed now, sweat equity, every payment and a month-by-month statement,
+  and downloads a pay statement CSV. Owed now = everything earned minus everything paid, so paying "13 hours each" just chips away at it.
+- **Recording a payment** (Patrick only): Pay → Record a payment → who, the day, hours paid (fills in the amount at the shift
+  rate) and how. Tap a payment to change or delete it. Stored in `payments`.
+
+To change a rate, add **one line** to `RATES` in `app.js` with the date it starts. Older dates keep their old rate,
+so past pay never changes:
+
+```js
+const RATES = [
+  {from:"2000-01-01", shift:13.50, event:27.00},
+  {from:"2027-04-01", shift:14.00, event:28.00},   // e.g. a rise from 1 April 2027
+];
+```
 
 ## Getting around
 
-The home screen tiles open each screen; the bar along the bottom (Home, Rota, Log hours, Hours, Costs) is always there
+The home screen tiles open each screen (including **Pay**); the bar along the bottom (Home, Rota, Log hours, Hours, Costs) is always there
 too. The phone's back button or swipe, and the browser's Back button, close the current screen or pop-up sheet
 rather than leaving the app. Each screen has its own address (e.g. `…/hangout-hours/#rota`), so a reload stays on it.
 This all lives in the "navigation" section of `app.js` and uses the browser's history; no extra files.
 
 ## Export to CSV / move to Google Sheets
 
-- **Hours** and **Costs** screens: "Download CSV" saves what the Me / Baz / Patrick / Everyone filter shows.
-- **Hours** screen: "Export all data" saves six files: `Hangout - People.csv`, `Rota`, `Logs`, `Shifts`, `Expenses`
-  and `Closed` (one per table, same columns as Google Sheets tabs). Best done on a computer.
+- **Hours**, **Pay** and **Costs** screens: "Download CSV" saves what the Me / Baz / Patrick / Everyone filter shows.
+- **Hours** screen: "Export all data" saves nine files: `Hangout - People.csv`, `Rota`, `Day changes`, `Events`, `Event staff`,
+  `Payments`, `Logs`, `Shifts` and `Expenses` (one per table, same columns as Google Sheets tabs). Best done on a computer.
 - To move to a Google Sheet: make a sheet called "Hangout", then **File → Import → Upload** each CSV with
   "Insert new sheet(s)". To make the app use it, rewrite `api.js` only (same function names and return shapes); the UI doesn't change.
 - Supabase also has a table editor with "Export to CSV" for each table, and the schema is flat and plain.
