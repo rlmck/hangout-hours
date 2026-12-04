@@ -250,7 +250,14 @@ function renderCosts(){
 
 /* ---------- navigation ---------- */
 const RENDER = {rota:renderRota, hours:renderHours, history:renderHist, costs:renderCosts};
-let stack = [];
+/* Each open screen is one browser history entry, so the phone's back button (or swipe) and the
+   browser's Back close screens and pop-up sheets instead of leaving the app.
+   history.state = {hh: number of screens open, sheet: true while a sheet is open}. */
+let stack = [], pendingTab = null;
+const TAB_VIEWS = ["rota","log","hours","costs"];
+const depth = () => (history.state && history.state.hh) || 0;
+const baseUrl = () => location.pathname + location.search;
+const urlNow = () => stack.length ? "#"+stack[stack.length-1] : baseUrl();
 function open(v){
   if (v==="rota") rotaOff = 0;
   if (v==="hours" && !hoursWho) hoursWho = me;
@@ -258,8 +265,62 @@ function open(v){
   if (v==="costs"){ if (!costWho) costWho = me; resetCostForm(); }
   if (RENDER[v]) RENDER[v]();
   const el = $("v-"+v); el.classList.add("open"); el.scrollTop = 0; stack.push(v);
+  const st = {hh:stack.length};
+  if (history.state && history.state.sheet) history.replaceState(st, "", "#"+v);   // opened from a sheet: take the sheet's place
+  else history.pushState(st, "", "#"+v);
+  setTab();
 }
-function back(){ const v = stack.pop(); if (v) $("v-"+v).classList.remove("open"); }
+function closeTop(){ const v = stack.pop(); if (v) $("v-"+v).classList.remove("open"); }
+function back(){
+  if (stack.length && depth()===stack.length) { history.back(); return; }   // popstate closes the screen
+  closeTop(); history.replaceState({hh:stack.length}, "", urlNow()); setTab();
+}
+function openTab(v){ v==="log" ? openLog() : open(v); }
+function instantOff(){ requestAnimationFrame(()=>requestAnimationFrame(()=>document.body.classList.remove("instant"))); }
+function goHome(then){                 // close every screen, then optionally open a tab
+  pendingTab = then || null;
+  if (pendingTab) document.body.classList.add("instant");
+  if (stack.length && depth()===stack.length){ history.go(-stack.length); return; }   // popstate finishes it
+  while (stack.length) closeTop();
+  history.replaceState({hh:0}, "", baseUrl());
+  if (pendingTab){ const t = pendingTab; pendingTab = null; openTab(t); instantOff(); }
+  setTab();
+}
+function goTab(v){
+  if (v==="home"){ if (stack.length) goHome(); return; }
+  if (stack.length===1 && stack[0]===v && v!=="log"){ $("v-"+v).scrollTo({top:0,behavior:"smooth"}); return; }
+  if (!stack.length){ openTab(v); return; }
+  goHome(v);
+}
+function setTab(){
+  const cur = stack[0] || "home";
+  document.querySelectorAll("#tabbar [data-tab]").forEach(b=>{
+    if (b.dataset.tab===cur) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current");
+  });
+}
+window.addEventListener("popstate", e=>{
+  const st = e.state || {hh:0}, want = st.hh || 0;
+  if (!st.sheet) document.querySelectorAll("dialog[open]").forEach(d=>d.close());
+  else if (!document.querySelector("dialog[open]")) history.replaceState({hh:want}, "", location.href);   // stale sheet entry
+  if (want > stack.length){ history.replaceState({hh:stack.length}, "", urlNow()); setTab(); return; }   // Forward into a closed screen
+  while (stack.length > want) closeTop();
+  if (pendingTab && !stack.length){ const t = pendingTab; pendingTab = null; openTab(t); instantOff(); }
+  setTab();
+});
+/* Sheets (day picker, cost editor) also get a history entry, so Back closes them first. */
+document.querySelectorAll("dialog").forEach(d=>{
+  const show = d.showModal.bind(d);
+  d.showModal = ()=>{ show(); if (!(history.state && history.state.sheet)) history.pushState({hh:stack.length, sheet:true}, "", location.href); };
+  d.addEventListener("close", ()=>{ if (history.state && history.state.sheet && !document.querySelector("dialog[open]")) history.back(); });
+});
+$("tabbar").addEventListener("click", e=>{ const b = e.target.closest("[data-tab]"); if (b && me) goTab(b.dataset.tab); });
+function startNav(){                   // on start-up: reopen the screen in the address (e.g. #rota after a reload)
+  const v = location.hash.slice(1);
+  stack.forEach(x=>$("v-"+x).classList.remove("open")); stack = [];
+  history.replaceState({hh:0}, "", baseUrl());
+  if (TAB_VIEWS.concat("history").includes(v) && v!=="log") open(v);
+  setTab();
+}
 document.addEventListener("keydown", e=>{ if (e.key==="Escape" && stack.length && !document.querySelector("dialog[open]")) back(); });
 
 /* ---------- log form ---------- */
@@ -514,7 +575,7 @@ $("loginForm").addEventListener("submit",e=>{
   api.signIn(pickName, pin).then(name=>{
     if (!name) throw new Error("No profile");
     me = name; store.set(ME_KEY, me);
-    $("login").hidden = true; $("home").hidden = false; render(); load();
+    $("login").hidden = true; $("home").hidden = false; render(); startNav(); load();
   }).catch(err=>{
     $("loginMsg").textContent = err && err.message==="AUTH" ? "That PIN doesn’t match. Ask Ross if you’ve forgotten it." : "Couldn’t connect. Try again.";
   }).finally(()=>{ $("go").disabled = false; });
@@ -529,7 +590,7 @@ async function boot(){
   }
   if (me){
     const c = store.get(CACHE); if (c) state = Object.assign({closures:[]}, c);
-    $("home").hidden = false; render(); load();
+    $("home").hidden = false; render(); startNav(); load();
   } else showLogin();
 }
 boot();

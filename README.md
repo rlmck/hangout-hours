@@ -109,6 +109,13 @@ then **Close this day**. Anyone on the rota that day is taken off, and the day s
 Tap it again → **Reopen this day** to undo. Only today and future days can be closed or reopened.
 These are stored in the `closures` table, separate from the weekly pattern above.
 
+## Getting around
+
+The home screen tiles open each screen; the bar along the bottom (Home, Rota, Log hours, Hours, Costs) is always there
+too. The phone's back button or swipe, and the browser's Back button, close the current screen or pop-up sheet
+rather than leaving the app. Each screen has its own address (e.g. `…/hangout-hours/#rota`), so a reload stays on it.
+This all lives in the "navigation" section of `app.js` and uses the browser's history; no extra files.
+
 ## Export to CSV / move to Google Sheets
 
 - **Hours** and **Costs** screens: "Download CSV" saves what the Me / Baz / Patrick / Everyone filter shows.
