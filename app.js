@@ -115,14 +115,22 @@ function derive(ppl){
   return {now,t,ahead,past,evAhead,evPast,done,worked:sum(done.map(x=>x.hours)),month:sum(done.filter(x=>x.date.startsWith(mk)).map(x=>x.hours)),
     booked:sum(ahead.map(s=>s.hours))+sum(evAhead.map(x=>x.hours)),paidH,sweat:sum(done.filter(x=>!isPaid(x.cat)).map(x=>x.hours))};
 }
-/* pay: earned on finished shifts and events, minus payments made */
-const earnLines = ppl => derive(ppl).done.filter(x=>isPaid(x.cat)).map(x=>{ const r = rateOn(x.date)[x.cat]; return Object.assign({}, x, {rate:r, amount:Math.round(x.hours*r*100)/100}); });
+/* ---------- the pay pot ----------
+   Each person has a pot of paid hours. A finished shift hour adds 1 hour to it; an event hour adds 2
+   (event rate ÷ shift rate on that day). Patrick pays out whole pot hours at the shift rate on the day he pays,
+   so "20 hours" is always the same money for everyone. Nobody can be paid more than is in their pot. */
+const potW = x => rateOn(x.date)[x.cat] / rateOn(x.date).shift;                  // pot hours per hour worked (event = 2)
+const payH = p => p.hours!=null ? p.hours : p.amount / rateOn(p.date).shift;      // pot hours a payment took out
+const earnLines = ppl => derive(ppl).done.filter(x=>isPaid(x.cat)).map(x=>{ const r = rateOn(x.date)[x.cat]; return Object.assign({}, x, {rate:r, amount:Math.round(x.hours*r*100)/100, pot:x.hours*potW(x)}); });
+const r2 = n => Math.round(n*100)/100;
 function payFor(ppl){
   const lines = earnLines(ppl), pays = (state.payments||[]).filter(p=>ppl.includes(p.person));
   const earned = sum(lines.map(x=>x.amount)), paid = sum(pays.map(p=>p.amount));
-  return {lines, pays, earned, paid, owed:Math.round((earned-paid)*100)/100, paidHours:sum(pays.map(p=>p.hours||0)),
-    shiftH:sum(lines.filter(x=>x.cat==="shift").map(x=>x.hours)), eventH:sum(lines.filter(x=>x.cat==="event").map(x=>x.hours)),
-    shiftE:sum(lines.filter(x=>x.cat==="shift").map(x=>x.amount)), eventE:sum(lines.filter(x=>x.cat==="event").map(x=>x.amount)), sweat:derive(ppl).sweat};
+  const potIn = r2(sum(lines.map(x=>x.pot))), potOut = r2(sum(pays.map(payH))), left = r2(potIn-potOut);
+  const sh = lines.filter(x=>x.cat==="shift"), ev = lines.filter(x=>x.cat==="event");
+  return {lines, pays, earned, paid, potIn, potOut, left, owed:r2(Math.max(0,left)*rateOn(tIso()).shift),
+    shiftH:sum(sh.map(x=>x.hours)), eventH:sum(ev.map(x=>x.hours)), shiftPot:sum(sh.map(x=>x.pot)), eventPot:sum(ev.map(x=>x.pot)),
+    shiftE:sum(sh.map(x=>x.amount)), eventE:sum(ev.map(x=>x.amount)), sweat:derive(ppl).sweat};
 }
 function whenTxt(s, now){
   const st = at(s.date, shiftPattern(s.date).start || "00:00");
@@ -170,9 +178,9 @@ function render(){
   $("meBadge").textContent = PEOPLE[me] ? PEOPLE[me].ini : "";
   $("meBadge").style.cssText = PEOPLE[me] ? "background:"+PEOPLE[me].bg+";color:"+PEOPLE[me].c : "";
   $("meBadge").title = "Signed in as "+me;
-  const P = payFor([me]), C = owedTo(me), tot = Math.max(0,P.owed) + C;
-  $("owedLine").innerHTML = '<span><small>'+(P.owed<0 ? "Pay is "+gbp(-P.owed)+" ahead" : "You’re owed")+'</small><b class="num">'+gbp(tot)+'</b>'+
-    '<small>Pay '+gbp(Math.max(0,P.owed))+' · Costs '+gbp(C)+'</small></span><span class="chev" aria-hidden="true">›</span>';
+  const P = payFor([me]), C = owedTo(me);
+  $("owedLine").innerHTML = '<span><small>Your pay pot</small><b class="num">'+fmt(P.left)+' hours</b>'+
+    '<small>'+gbp(P.owed)+' to pay'+(C?' · plus '+gbp(C)+' costs':'')+'</small></span><span class="chev" aria-hidden="true">›</span>';
   if ($("v-rota").classList.contains("open")) renderRota();
   if ($("v-hours").classList.contains("open")) renderHours();
   if ($("v-money").classList.contains("open")) renderMoney();
@@ -246,30 +254,6 @@ function renderHours(){
 }
 
 /* ---------- money: pay and costs in one place ---------- */
-function payFields(x){            // the form used to record or change a payment (payroll only)
-  x = x || {};
-  const r = rateOn(tIso()).shift, sel = curWho();
-  return '<div class="row2"><div class="field"><label class="lbl" for="yWho">Paid to</label><select id="yWho">'+STAFF.map(p=>'<option'+(p===(x.person||(sel!=="all"?sel:STAFF[0]))?' selected':'')+'>'+esc(p)+'</option>').join("")+'</select></div>'+
-    '<div class="field"><label class="lbl" for="yDate">Paid on</label><input type="date" id="yDate" value="'+esc(x.date||tIso())+'"></div></div>'+
-    '<div class="row2"><div class="field"><label class="lbl" for="yHours">Hours paid</label><input type="number" id="yHours" inputmode="decimal" step="0.25" min="0" value="'+(x.hours!=null?x.hours:"")+'" placeholder="e.g. 13"></div>'+
-    '<div class="field"><label class="lbl" for="yAmt">Amount</label><div class="money"><span>£</span><input type="text" id="yAmt" inputmode="decimal" autocomplete="off" value="'+(x.amount!=null?esc(x.amount.toFixed(2)):"")+'" placeholder="0.00"></div></div></div>'+
-    '<p class="auto" id="yAuto" style="margin:-4px 4px 12px">Hours × '+gbp(r)+' fills in the amount. Change the amount if it was different.</p>'+
-    '<div class="row2"><div class="field"><label class="lbl" for="yMethod">How</label><select id="yMethod">'+Object.keys(METHODS).map(k=>'<option value="'+k+'"'+(k===(x.method||"bank")?' selected':'')+'>'+METHODS[k]+'</option>').join("")+'</select></div>'+
-    '<div class="field"><label class="lbl" for="yNote">Note</label><input type="text" id="yNote" maxlength="300" autocomplete="off" value="'+esc(x.note||"")+'" placeholder="Optional"></div></div>';
-}
-function readPayFields(){
-  const raw = $("yHours").value.trim(), hours = raw==="" ? null : Number(raw), amount = readAmount($("yAmt").value);
-  const date = $("yDate").value, person = $("yWho").value;
-  if (!date){ toast("Pick the day it was paid"); return null; }
-  if (hours!=null && (!isFinite(hours) || hours<=0 || hours>2000)){ toast("Hours must be more than 0"); return null; }
-  if (amount==null){ toast("Enter the amount, e.g. 175.50"); return null; }
-  return {person, date, hours, amount, method:$("yMethod").value, note:$("yNote").value.trim().slice(0,300)};
-}
-document.addEventListener("input", e=>{     // hours paid → amount, until the amount is typed in by hand
-  if (e.target.id==="yAmt") e.target.dataset.touched = "1";
-  if (e.target.id==="yHours"){ const a = $("yAmt"), h = Number(e.target.value);
-    if (a && !a.dataset.touched) a.value = h>0 ? (Math.round(h*rateOn($("yDate").value||tIso()).shift*100)/100).toFixed(2) : ""; }
-});
 function renderMoney(){
   const sel = curWho(), ppl = whose(sel), all = sel==="all", P = payFor(ppl), R = rateOn(tIso());
   const costs = state.expenses.filter(e=>ppl.includes(e.person)).sort((a,b)=>b.date.localeCompare(a.date));
@@ -277,22 +261,22 @@ function renderMoney(){
   const C = sum(unpaid.map(e=>e.amount));
   let html = seg();
   if (all){
-    html += '<div class="sec">Owed now</div><div class="card">'+STAFF.map(p=>{ const X = payFor([p]), c = owedTo(p);
-      return '<div class="ent" style="grid-template-columns:12px 1fr auto"><span class="sw" style="background:'+PEOPLE[p].c+'"></span><span class="tx"><b>'+esc(p)+'</b><span class="num">Pay '+gbp(X.owed)+' · costs '+gbp(c)+'</span></span><span class="hr num">'+gbp(Math.max(0,X.owed)+c)+'</span></div>'; }).join("")+'</div>';
+    html += '<div class="sec">Pay pots</div><div class="card">'+STAFF.map(p=>{ const X = payFor([p]), c = owedTo(p);
+      return '<div class="ent" style="grid-template-columns:12px 1fr auto"><span class="sw" style="background:'+PEOPLE[p].c+'"></span><span class="tx"><b>'+esc(p)+'</b><span class="num">'+gbp(X.owed)+' pay'+(c?' · '+gbp(c)+' costs':'')+'</span></span><span class="hr num">'+fmt(X.left)+'h in pot</span></div>'; }).join("")+'</div>';
   } else {
     const whoTxt = ownName(sel);
-    html += '<div class="big-owed"><small>Owed to '+esc(whoTxt)+' now</small><b class="num">'+gbp(Math.max(0,P.owed)+C)+'</b>'+
-      '<div class="mini"><div><small>Pay</small><b class="num">'+gbp(P.owed)+'</b></div><div><small>Costs</small><b class="num">'+gbp(C)+'</b></div><div><small>Paid so far</small><b class="num">'+gbp(P.paid)+'</b></div></div></div>';
+    html += '<div class="big-owed"><small>'+esc(sel===me?"Your":sel+"’s")+' pay pot</small><b class="num">'+fmt(P.left)+' hours</b><span>'+gbp(P.owed)+' at '+gbp(R.shift)+' an hour</span>'+
+      '<div class="mini"><div><small>Costs to pay back</small><b class="num">'+gbp(C)+'</b></div><div><small>Paid so far</small><b class="num">'+fmt(P.potOut)+'h</b></div><div><small>Owed in total</small><b class="num">'+gbp(P.owed+C)+'</b></div></div></div>';
   }
   // pay
-  html += '<div class="sec">Pay<span>Shifts '+gbp(R.shift)+'/h · events '+gbp(R.event)+'/h</span></div><div class="card">'+
-    '<div class="mrow"><span>Shifts · '+fmt(P.shiftH)+'h</span><span class="num">'+gbp(P.shiftE)+'</span></div>'+
-    '<div class="mrow"><span>Events · '+fmt(P.eventH)+'h</span><span class="num">'+gbp(P.eventE)+'</span></div>'+
-    '<div class="mrow"><span>Paid so far'+(P.paidHours?' · '+fmt(P.paidHours)+'h':'')+'</span><span class="num">− '+gbp(P.paid)+'</span></div>'+
-    '<div class="mrow"><span><b>Pay owed</b></span><span class="num"><b>'+gbp(P.owed)+'</b></span></div></div>';
+  html += '<div class="sec">How the pot adds up<span>Event hours count double</span></div><div class="card">'+
+    '<div class="mrow"><span>Shifts · '+fmt(P.shiftH)+'h</span><span class="num">+ '+fmt(P.shiftPot)+'h</span></div>'+
+    '<div class="mrow"><span>Events · '+fmt(P.eventH)+'h × 2</span><span class="num">+ '+fmt(P.eventPot)+'h</span></div>'+
+    '<div class="mrow"><span>Paid out</span><span class="num">− '+fmt(P.potOut)+'h</span></div>'+
+    '<div class="mrow"><span><b>In the pot</b></span><span class="num"><b>'+fmt(P.left)+'h · '+gbp(P.owed)+'</b></span></div></div>';
   const pays = P.pays.slice().sort((a,b)=>b.date.localeCompare(a.date));
   html += '<div class="sec">Payments<span class="num">'+gbp(P.paid)+'</span></div><div class="card">'+(pays.length ? pays.map(x=>{
-    const inner = sw(x.person)+'<span class="dt">'+fd(x.date)+'</span><span class="tx"><b>'+esc(ownName(x.person,true))+(x.hours?' · '+fmt(x.hours)+'h':'')+'</b><span>'+esc([METHODS[x.method], x.note].filter(Boolean).join(" · "))+'</span></span>'+
+    const inner = sw(x.person)+'<span class="dt">'+fd(x.date)+'</span><span class="tx"><b>'+esc(ownName(x.person,true))+' · '+fmt(r2(payH(x)))+'h</b><span>'+esc([METHODS[x.method], x.note].filter(Boolean).join(" · "))+'</span></span>'+
       '<span><span class="hr num">'+gbp(x.amount)+'</span>'+(payroll()?'<span class="chev">Edit</span>':'')+'</span>';
     return payroll() ? '<button class="ent" data-pay="'+esc(x.id)+'">'+inner+'</button>' : '<div class="ent">'+inner+'</div>';
   }).join("") : '<div class="empty">No payments recorded yet.</div>')+'</div>';
@@ -314,44 +298,83 @@ function renderMoney(){
   if (mk.length) html += '<details class="card" style="margin-top:12px"><summary>Pay month by month</summary>'+mk.map(k=>{ const [y,m] = k.split("-").map(Number), M = months[k];
     return '<div class="mrow"><span>'+MONS[m-1]+' '+y+'</span><span class="num">'+fmt(M.h)+'h · earned '+gbp(M.e)+' · paid '+gbp(M.p)+'</span></div>'; }).join("")+'</details>';
   const pr = payrollNames();
-  html += '<p class="hint">Only shifts and events are paid; other work is sweat equity. '+
-    (payroll() ? "You record payments (＋ Add) and mark costs paid back: tap one to change it." : pr.length ? esc(pr.join(" and "))+" records payments and pays back costs." : "")+' Downloads are under your initial on the home screen.</p>';
+  html += '<p class="hint">Shifts fill the pot hour for hour; event hours count double. Other work is sweat equity. Payments take hours out of the pot at the shift rate. '+
+    (payroll() ? "You pay hours from the pots (＋ Add → Pay hours) and mark costs paid back: tap one to change it." : pr.length ? esc(pr.join(" and "))+" records payments and pays back costs." : "")+' Downloads are under your initial on the home screen.</p>';
   $("moneyBody").innerHTML = html;
 }
+/* paying hours out of the pots (payroll only): everyone at once with the same hours, each one editable */
+const dateIn = (id, v) => '<input type="date" id="'+id+'" value="'+esc(v||tIso())+'">';
+const methodSel = v => '<select id="yMethod">'+Object.keys(METHODS).map(k=>'<option value="'+k+'"'+(k===(v||"bank")?' selected':'')+'>'+METHODS[k]+'</option>').join("")+'</select>';
+const potLeft = (p, except) => r2(payFor([p]).left + (except ? payH(except) : 0));   // what's in someone's pot (plus a payment being changed)
+function payRows(){            // live totals under the hours boxes
+  const R = rateOn($("yDate").value||tIso()).shift; let tot = 0, bad = false;
+  document.querySelectorAll("[data-yp]").forEach(i=>{
+    const h = Number(i.value)||0, max = Number(i.dataset.max), out = $("yo-"+i.dataset.yp);
+    tot += h*R; const over = h > max + 1e-9; bad ||= over;
+    out.textContent = over ? "Only "+fmt(max)+"h in the pot" : gbp(h*R)+(h?" · "+fmt(r2(max-h))+"h left":"");
+    out.style.color = over ? "#b2403a" : "";
+  });
+  $("yTotal").textContent = "Total "+gbp(tot);
+  return !bad;
+}
 let payId = null;
-function openPay(id){            // id = a payment to change, or null to record a new one
+function openPay(id){            // id = a payment to change, or null to pay hours to everyone
   if (!payroll()) return;
   const x = id ? (state.payments||[]).find(p=>p.id===id) : null; if (id && !x) return;
   payId = id;
+  const R = rateOn(tIso()).shift;
+  const rowFor = (p, h, max) => '<div class="mrow" style="align-items:center"><span style="flex-direction:column;align-items:flex-start;gap:2px"><b style="display:inline-flex;align-items:center;gap:8px">'+sw(p)+esc(p)+'</b><small class="num" style="color:var(--ink-2)">'+fmt(max)+'h in pot</small></span>'+
+    '<span style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><input type="number" data-yp="'+p+'" data-max="'+max+'" inputmode="decimal" step="0.25" min="0" value="'+(h!=null?h:"")+'" placeholder="0" style="width:96px;text-align:right" aria-label="Hours to pay '+esc(p)+'"><small class="num" id="yo-'+p+'"></small></span></div>';
   $("paySheetBody").innerHTML = x
-    ? '<h3 tabindex="-1" autofocus>Payment to '+esc(x.person)+'</h3><div class="sub">'+gbp(x.amount)+' · '+fd(x.date)+'</div>'+payFields(x)+
-      '<div class="acts"><button type="button" class="danger" data-yact="delete">Delete</button><button type="button" class="primary" data-yact="save">Save changes</button></div>'+
+    ? '<h3 tabindex="-1" autofocus>Payment to '+esc(x.person)+'</h3><div class="sub">'+fmt(r2(payH(x)))+'h · '+gbp(x.amount)+' · '+fd(x.date)+'</div>'+
+      '<div class="card">'+rowFor(x.person, r2(payH(x)), potLeft(x.person, x))+'</div>'+
+      '<div class="row2" style="margin-top:12px"><div class="field"><label class="lbl" for="yDate">Paid on</label>'+dateIn("yDate",x.date)+'</div><div class="field"><label class="lbl" for="yMethod">How</label>'+methodSel(x.method)+'</div></div>'+
+      '<div class="field"><label class="lbl" for="yNote">Note</label><input type="text" id="yNote" maxlength="300" autocomplete="off" value="'+esc(x.note||"")+'" placeholder="Optional"></div><p class="auto" id="yTotal"></p>'+
+      '<div class="acts" style="margin-top:12px"><button type="button" class="danger" data-yact="delete">Delete</button><button type="button" class="primary" data-yact="save">Save changes</button></div>'+
       '<button type="button" class="shut" data-close>Cancel</button>'
-    : '<h3 tabindex="-1" autofocus>Record a payment</h3><div class="sub" id="yOwed"></div>'+payFields()+
-      '<div class="acts"><button type="button" class="primary" data-yact="add">Record payment</button></div><button type="button" class="shut" data-close>Cancel</button>';
-  if (x) $("yAmt").dataset.touched = "1"; else showOwed();
+    : '<h3 tabindex="-1" autofocus>Pay hours</h3><div class="sub">Takes hours out of each pot at '+gbp(R)+' an hour.</div>'+
+      '<div class="field"><label class="lbl" for="yAll">Hours for everyone</label><input type="number" id="yAll" inputmode="decimal" step="0.25" min="0" placeholder="e.g. 20"></div>'+
+      '<div class="card">'+STAFF.map(p=>rowFor(p, null, potLeft(p))).join("")+'</div>'+
+      '<p class="auto" style="margin:8px 4px 0">Change anyone’s hours if they’re different. Leave at 0 to skip someone.</p>'+
+      '<div class="row2" style="margin-top:14px"><div class="field"><label class="lbl" for="yDate">Paid on</label>'+dateIn("yDate")+'</div><div class="field"><label class="lbl" for="yMethod">How</label>'+methodSel()+'</div></div>'+
+      '<div class="field"><label class="lbl" for="yNote">Note</label><input type="text" id="yNote" maxlength="300" autocomplete="off" placeholder="Optional"></div>'+
+      '<p class="auto" id="yTotal" style="font-weight:700"></p>'+
+      '<div class="acts" style="margin-top:12px"><button type="button" class="primary" data-yact="add">Record payment</button></div><button type="button" class="shut" data-close>Cancel</button>';
+  payRows();
   $("paySheet").showModal();
 }
-function showOwed(){ const el = $("yOwed"); if (!el) return; const P = payFor([$("yWho").value]); el.textContent = $("yWho").value+" is owed "+gbp(P.owed)+" in pay (about "+fmt(Math.round(P.owed/rateOn(tIso()).shift*4)/4)+"h)."; }
-$("paySheetBody").addEventListener("change", e=>{ if (e.target.id==="yWho") showOwed(); });
+$("paySheetBody").addEventListener("input", e=>{
+  if (e.target.id==="yAll") document.querySelectorAll("[data-yp]").forEach(i=>{ i.value = e.target.value; });
+  payRows();
+});
 $("paySheetBody").addEventListener("click", e=>{
   const b = e.target.closest("[data-yact]"); if (!b) return;
+  const date = $("yDate").value, method = $("yMethod").value, note = $("yNote").value.trim().slice(0,300), R = rateOn(date||tIso()).shift;
+  if (b.dataset.yact==="delete"){
+    const x = (state.payments||[]).find(p=>p.id===payId); if (!x) return;
+    state.payments = state.payments.filter(p=>p.id!==x.id); save(()=>api.deletePayment(x.id)); toast("Payment deleted"); $("paySheet").close(); return;
+  }
+  if (!date){ toast("Pick the day it was paid"); return; }
+  if (!payRows()){ toast("That’s more than someone has in their pot"); return; }
+  const rows = [...document.querySelectorAll("[data-yp]")].map(i=>({person:i.dataset.yp, hours:r2(Number(i.value)||0)})).filter(r=>r.hours>0);
   if (b.dataset.yact==="add"){
-    const x = readPayFields(); if (!x) return;
-    x.id = uid(); state.payments = (state.payments||[]).concat(x);
-    save(()=>api.savePayment(x)); toast("Payment recorded: "+gbp(x.amount)+" to "+x.person); $("paySheet").close(); return;
+    if (!rows.length){ toast("Enter the hours to pay"); return; }
+    const made = rows.map(r=>({id:uid(), person:r.person, date, hours:r.hours, amount:r2(r.hours*R), method, note}));
+    state.payments = (state.payments||[]).concat(made);
+    save(...made.map(x=>()=>api.savePayment(x)));
+    toast("Paid "+made.map(x=>x.person+" "+fmt(x.hours)+"h").join(", ")); $("paySheet").close(); return;
   }
   const x = (state.payments||[]).find(p=>p.id===payId); if (!x) return;
-  if (b.dataset.yact==="save"){ const y = readPayFields(); if (!y) return; Object.assign(x,y); save(()=>api.savePayment(x)); toast("Payment updated"); }
-  else { state.payments = state.payments.filter(p=>p.id!==x.id); save(()=>api.deletePayment(x.id)); toast("Payment deleted"); }
-  $("paySheet").close();
+  if (!rows.length){ toast("Hours must be more than 0, or delete it"); return; }
+  Object.assign(x, {date, hours:rows[0].hours, amount:r2(rows[0].hours*R), method, note});
+  save(()=>api.savePayment(x)); toast("Payment updated"); $("paySheet").close();
 });
 function payCsv(){
   const sel = curWho(), P = payFor(whose(sel));
   const rows = P.lines.map(x=>[x.date,x.person,x.cat==="event"?"Event"+(x.title?": "+x.title:""):"Shift",x.hours,x.rate.toFixed(2),x.amount.toFixed(2),""])
     .concat(P.pays.map(x=>[x.date,x.person,"Payment ("+METHODS[x.method]+")"+(x.note?": "+x.note:""),x.hours,"","",x.amount.toFixed(2)]))
     .sort((a,b)=>a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
-  rows.push(["","","Total","","",P.earned.toFixed(2),P.paid.toFixed(2)], ["","","Owed now","","",P.owed.toFixed(2),""]);
+  rows.push(["","","Total","","",P.earned.toFixed(2),P.paid.toFixed(2)], ["","","Left in the pot (hours)",P.left,"",P.owed.toFixed(2),""]);
   download("hangout-pay-"+fileWho(sel)+"-"+tIso()+".csv", [["Date","Person","What","Hours","Rate (GBP/h)","Earned (GBP)","Paid (GBP)"]].concat(rows));
 }
 
@@ -362,7 +385,7 @@ function openAdd(){
     ch('data-addk="shift"', "var(--c-shift)", "A shift or event", "Opens the rota: tap the day. Shifts and events are paid.")+
     ch('data-addk="log"', "var(--c-setting)", "Other work", "Route setting, admin, maintenance… Unpaid (sweat equity).")+
     ch('data-addk="cost"', "var(--c-board)", "A cost to claim back", "Something you paid for yourself.")+
-    (payroll() ? ch('data-addk="pay"', "var(--accent)", "A payment", "Pay someone for their shifts.") : "")+
+    (payroll() ? ch('data-addk="pay"', "var(--accent)", "Pay hours", "Pay everyone hours from their pots.") : "")+
     '<button type="button" class="shut" data-close>Cancel</button>';
   $("addSheet").showModal();
 }

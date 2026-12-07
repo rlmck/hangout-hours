@@ -130,12 +130,16 @@ Each person can change their own hours on an event (tap the event). Stored in `e
 
 ## Pay
 
-- **Paid:** shifts (rota) at £13.50 an hour and events at £27 an hour, once they've finished.
-- **Unpaid:** everything else logged (route setting, admin, website, maintenance…) is sweat equity, counted in hours only.
-- The **Money** screen shows, per person: what they're owed now (pay plus costs), how the pay adds up, every payment,
-  costs to pay back and a month-by-month statement. Owed now = everything earned minus everything paid, so paying "13 hours each" just chips away at it.
-- **Recording a payment** (Patrick only): **＋ Add → A payment** → who, the day, hours paid (fills in the amount at the shift
-  rate) and how. Tap a payment to change or delete it. Stored in `payments`.
+- **Paid:** shifts (rota) and events, once they've finished. **Unpaid:** everything else logged (route setting, admin,
+  website, maintenance…) is sweat equity, counted in hours only.
+- **The pay pot:** each person has their own pot of hours. A shift hour adds 1 hour; an event hour adds 2
+  (event rate £27 ÷ shift rate £13.50). The pot is worth its hours × the shift rate (£13.50).
+- **Paying** (Patrick only): **＋ Add → Pay hours**. Type the hours once ("Hours for everyone", e.g. 20) and change anyone
+  who's different, or set 0 to skip them. Each payment takes those hours out of that person's pot at the shift rate,
+  so "20 hours" is always the same money for everyone. Nobody can be paid more hours than are in their pot.
+  Tap a payment on Money to change or delete it. Stored in `payments` (hours and amount).
+- The **Money** screen shows, per person: hours in the pot (and what that's worth), how the pot adds up, every payment,
+  costs to pay back and a month-by-month statement. Old payments with no hours count as amount ÷ shift rate on that day.
 
 To change a rate, add **one line** to `RATES` in `app.js` with the date it starts. Older dates keep their old rate,
 so past pay never changes:
