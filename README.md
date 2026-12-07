@@ -104,7 +104,7 @@ To change the hours from a date, **add one line** at the bottom with that date, 
 ```
 
 Older dates keep their old hours, so past totals never change. Each person on a rota day gets the full shift
-hours unless they've set their own hours on that shift (tap the day → "Change my hours or add a note").
+hours unless they've set their own hours on that shift (Rota → tap the day → "Change my hours or add a note").
 Closed days are greyed out in the rota and nobody can be put on them. Then redeploy.
 
 ## Change a single day (closed, open on a usually-closed day, different hours)
@@ -114,7 +114,6 @@ No code change needed. In the app, open **Rota** → tap the day, then:
 - **Close the wall this day** (bank holiday, repairs): optionally add a reason. Anyone on the rota that day is taken off.
 - **Fridays and other usually-closed days:** tap **Open for a shift** (it suggests the usual weekday or weekend times), or
   just tap a name and the day opens with those times and puts them on. **Choose different times** lets you set them.
-  Logging a shift on a closed day from **Log hours** opens the day too.
 - **Change the shift times:** set the shift start and end for that day (30 minutes before opening to 30 minutes after
   closing). Everyone on gets those hours.
 - **Back to the usual** undoes either.
@@ -133,9 +132,9 @@ Each person can change their own hours on an event (tap the event). Stored in `e
 
 - **Paid:** shifts (rota) at £13.50 an hour and events at £27 an hour, once they've finished.
 - **Unpaid:** everything else logged (route setting, admin, website, maintenance…) is sweat equity, counted in hours only.
-- The **Pay** screen shows, per person: earned, paid so far, owed now, sweat equity, every payment and a month-by-month statement,
-  and downloads a pay statement CSV. Owed now = everything earned minus everything paid, so paying "13 hours each" just chips away at it.
-- **Recording a payment** (Patrick only): Pay → Record a payment → who, the day, hours paid (fills in the amount at the shift
+- The **Money** screen shows, per person: what they're owed now (pay plus costs), how the pay adds up, every payment,
+  costs to pay back and a month-by-month statement. Owed now = everything earned minus everything paid, so paying "13 hours each" just chips away at it.
+- **Recording a payment** (Patrick only): **＋ Add → A payment** → who, the day, hours paid (fills in the amount at the shift
   rate) and how. Tap a payment to change or delete it. Stored in `payments`.
 
 To change a rate, add **one line** to `RATES` in `app.js` with the date it starts. Older dates keep their old rate,
@@ -150,17 +149,29 @@ const RATES = [
 
 ## Getting around
 
-- **Home:** your next shift (with its pay), who's on today and the next two days, a **Log hours** button, and four tiles of
-  the same size: **Rota** (shifts booked ahead), **Hours** (this month), **Pay** (owed to you) and **Costs** (to pay back to you).
-- **Bottom bar:** Home, Rota, Log hours, Hours, Pay. Costs is on the home screen; every entry ("History") is linked from Hours.
-- The phone's back button or swipe, and the browser's Back button, close the current screen or pop-up sheet
-  rather than leaving the app. Each screen has its own address (e.g. `…/hangout-hours/#rota`), so a reload stays on it.
-  This all lives in the "navigation" section of `app.js` and uses the browser's history; no extra files.
+Each thing has one place. The bottom bar has five buttons:
+
+- **Home:** your next shift (with its pay), who's on today and the next two days, and what you're owed (pay plus costs).
+  Tap your initial (top right) for downloads.
+- **Rota:** one month at a time, ‹ › to move. Tap a day for its **day sheet**, the only place shifts and events are changed:
+  who's on, your own hours or a note on your shift, the shift times, opening or closing the wall, and events.
+- **＋ Add:** a shift or event (opens the rota), other work (unpaid, e.g. route setting, admin), a cost to claim back,
+  or a payment (Patrick only).
+- **Hours:** paid hours, unpaid hours (sweat equity) and hours booked ahead, then every entry month by month.
+  Tap a shift or event to open its day on the rota; tap your own other work to change or delete it.
+- **Money:** owed now, pay, payments, costs to pay back (tap one to change it, or for Patrick to mark it paid back),
+  costs already paid back and pay month by month.
+
+The **Me / Baz / Patrick / Everyone** choice at the top of Hours and Money is shared and remembered on the phone.
+The phone's back button or swipe, and the browser's Back button, close the current screen or pop-up sheet
+rather than leaving the app. Each screen has its own address (`#rota`, `#hours`, `#money`), so a reload stays on it;
+old addresses (`#pay`, `#costs`, `#history`) still work. This lives in the "navigation" section of `app.js`.
 
 ## Export to CSV / move to Google Sheets
 
-- **Hours**, **Pay** and **Costs** screens: "Download CSV" saves what the Me / Baz / Patrick / Everyone filter shows.
-- **Hours** screen: "Export all data" saves nine files: `Hangout - People.csv`, `Rota`, `Day changes`, `Events`, `Event staff`,
+- Tap your initial on the home screen: **Hours**, **Pay statement** and **Costs** CSVs, for whoever is picked in the
+  Me / Baz / Patrick / Everyone choice on Hours and Money.
+- **Export all data** (same place) saves nine files: `Hangout - People.csv`, `Rota`, `Day changes`, `Events`, `Event staff`,
   `Payments`, `Logs`, `Shifts` and `Expenses` (one per table, same columns as Google Sheets tabs). Best done on a computer.
 - To move to a Google Sheet: make a sheet called "Hangout", then **File → Import → Upload** each CSV with
   "Insert new sheet(s)". To make the app use it, rewrite `api.js` only (same function names and return shapes); the UI doesn't change.

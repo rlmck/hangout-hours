@@ -124,13 +124,6 @@ function payFor(ppl){
     shiftH:sum(lines.filter(x=>x.cat==="shift").map(x=>x.hours)), eventH:sum(lines.filter(x=>x.cat==="event").map(x=>x.hours)),
     shiftE:sum(lines.filter(x=>x.cat==="shift").map(x=>x.amount)), eventE:sum(lines.filter(x=>x.cat==="event").map(x=>x.amount)), sweat:derive(ppl).sweat};
 }
-function historyItems(ppl){
-  const D = derive(ppl);
-  return D.past.map(s=>({k:"shift",id:s.date,person:s.person,date:s.date,cat:"shift",hours:s.hours,note:s.note}))
-    .concat(D.evPast.map(x=>({k:"event",id:x.id,person:x.person,date:x.date,cat:"event",hours:x.hours,note:x.title+(x.note?" – "+x.note:"")})))
-    .concat(state.logs.filter(l=>ppl.includes(l.person)).map(l=>({k:"log",id:l.id,person:l.person,date:l.date,cat:l.cat,hours:l.hours,note:l.note})))
-    .sort((a,b)=>b.date.localeCompare(a.date) || a.person.localeCompare(b.person));
-}
 function whenTxt(s, now){
   const st = at(s.date, shiftPattern(s.date).start || "00:00");
   if (st<=now && now<sEnd(s)) return "On now";
@@ -141,14 +134,18 @@ function whenTxt(s, now){
 const sw = p => '<span class="sw" style="background:'+(PEOPLE[p] ? PEOPLE[p].c : "var(--closed)")+'"></span>';
 const owedTo = p => sum(state.expenses.filter(e=>e.person===p && e.status==="unpaid").map(e=>e.amount));
 
-/* ---------- who filter (Me / others / Everyone) ---------- */
-let hoursWho = null, histWho = null, costWho = null;
-function seg(name, cur){
-  const opts = [[me,"Me"]].concat(STAFF.filter(p=>p!==me).map(p=>[p,p]), [["all","Everyone"]]);
-  return '<div class="seg" role="group" aria-label="Whose">'+opts.map(([v,l])=>'<button type="button" data-seg="'+name+'" data-v="'+v+'" aria-pressed="'+(cur===v)+'">'+esc(l)+'</button>').join("")+'</div>';
+/* ---------- who filter (Me / others / Everyone): one choice, shared by Hours and Money, remembered on this phone ---------- */
+const WHO_KEY = "hangout-who";
+let who = store.get(WHO_KEY);
+const curWho = () => (who==="all" || STAFF.includes(who)) ? who : me;
+function seg(){
+  const cur = curWho(), opts = [[me,"Me"]].concat(STAFF.filter(p=>p!==me).map(p=>[p,p]), [["all","Everyone"]]);
+  return '<div class="seg" role="group" aria-label="Whose">'+opts.map(([v,l])=>'<button type="button" data-seg data-v="'+v+'" aria-pressed="'+(cur===v)+'">'+esc(l)+'</button>').join("")+'</div>';
 }
+const payrollNames = () => (state.people||[]).filter(p=>p.payroll).map(p=>p.name);
+const ownName = (p, cap) => p===me ? (cap?"You":"you") : p;
 
-/* ---------- render ---------- */
+/* ---------- home ---------- */
 function render(){
   if (!me) return;
   const D = derive([me]), now = D.now;
@@ -156,7 +153,7 @@ function render(){
   const n = D.ahead[0];
   if (n){
     const d = parse(n.date), p = shiftPattern(n.date);
-    $("nextWrap").innerHTML = '<button class="next" data-shift="'+esc(n.date)+'" aria-label="Your next shift"><span class="k"><span>Your next shift</span><span class="when">'+whenTxt(n,now)+'</span></span>'+
+    $("nextWrap").innerHTML = '<button class="next" data-day="'+esc(n.date)+'" aria-label="Your next shift"><span class="k"><span>Your next shift</span><span class="when">'+whenTxt(n,now)+'</span></span>'+
       '<div class="nday">'+DAYSL[d.getDay()]+'</div><div class="date">'+d.getDate()+' '+MONSL[d.getMonth()]+'</div>'+
       '<div class="facts"><div><small>Shift</small><b class="num">'+(p.closed?"–":p.start+'–'+p.end)+'</b></div><div><small>Hours</small><b class="num">'+fmt(n.hours)+'</b></div><div><small>Pay</small><b class="num">'+gbp(n.hours*rateOn(n.date).shift)+'</b></div></div></button>';
   } else {
@@ -173,137 +170,86 @@ function render(){
   $("meBadge").textContent = PEOPLE[me] ? PEOPLE[me].ini : "";
   $("meBadge").style.cssText = PEOPLE[me] ? "background:"+PEOPLE[me].bg+";color:"+PEOPLE[me].c : "";
   $("meBadge").title = "Signed in as "+me;
-  const nAhead = D.ahead.length + D.evAhead.length;
-  $("tRota").textContent = nAhead;
-  $("tRotaS").textContent = (nAhead===1 ? "shift" : "shifts")+" booked ahead ("+fmt(D.booked)+"h)";
-  $("tHours").textContent = fmt(D.month)+"h";
-  $("tHoursS").textContent = "worked in "+MONSL[now.getMonth()]+" · "+fmt(D.worked)+"h in total";
-  const P = payFor([me]);
-  $("tPay").textContent = gbp(Math.abs(P.owed));
-  $("tPayS").textContent = P.owed>=0 ? "owed to you · "+gbp(P.paid)+" paid so far" : "paid ahead · "+gbp(P.paid)+" paid so far";
-  const owed = owedTo(me), nOwed = state.expenses.filter(e=>e.person===me && e.status==="unpaid").length;
-  $("tCosts").textContent = gbp(owed);
-  $("tCostsS").textContent = nOwed ? "to pay back to you ("+nOwed+" item"+(nOwed===1?"":"s")+")" : "Nothing to pay back. Tap to add a cost.";
+  const P = payFor([me]), C = owedTo(me), tot = Math.max(0,P.owed) + C;
+  $("owedLine").innerHTML = '<span><small>'+(P.owed<0 ? "Pay is "+gbp(-P.owed)+" ahead" : "You’re owed")+'</small><b class="num">'+gbp(tot)+'</b>'+
+    '<small>Pay '+gbp(Math.max(0,P.owed))+' · Costs '+gbp(C)+'</small></span><span class="chev" aria-hidden="true">›</span>';
   if ($("v-rota").classList.contains("open")) renderRota();
   if ($("v-hours").classList.contains("open")) renderHours();
-  if ($("v-history").classList.contains("open")) renderHist();
-  if ($("v-costs").classList.contains("open")) renderCosts();
-  if ($("v-pay").classList.contains("open")) renderPay();
+  if ($("v-money").classList.contains("open")) renderMoney();
   if ($("picker").open && !pickerBusy()) renderPicker();
 }
 
-/* rota: current month + next two; page back through past months (past days can be changed too) */
+/* ---------- rota: one month at a time; ‹ › to move (past days can be changed too) ---------- */
 let rotaOff = 0;
 const monthNo = ds => { const d=parse(ds); return d.getFullYear()*12+d.getMonth(); };
 function renderRota(){
-  const t = tIso(), cm = monthNo(t);
-  let html = '<div class="legend">'+STAFF.map(k=>'<span>'+sw(k)+esc(k)+'</span>').join("")+'<span>'+sw(null)+'Closed</span><span><span class="sw" style="background:var(--c-event)"></span>Event</span><span><u style="text-decoration-style:dotted;text-underline-offset:3px">12</u> Changed hours</span></div>';
-  for (let k=0;k<3;k++){
-    const mm = cm+rotaOff+k, y = Math.floor(mm/12), m = mm%12;
-    const lead = (new Date(y,m,1).getDay()+6)%7, dim = new Date(y,m+1,0).getDate();
-    let mine = 0, mineH = 0, cells = "";
-    for (let i=0;i<lead;i++) cells += '<div class="cell blank"></div>';
-    for (let d=1; d<=dim; d++){
-      const ds = y+"-"+pad(m+1)+"-"+pad(d), p = shiftPattern(ds), ppl = onDay(ds), isMe = ppl.includes(me);
-      if (isMe){ mine++; mineH += shiftOf(me,ds).hours; }
-      const evs = eventsOn(ds);
-      const cls = "cell"+(ds<t?" past":"")+(ds===t?" today":"")+(p.closed?" closed":"")+(p.oneOff?" changed":"");
-      let style = "";
-      if (ppl.length===1) style = 'background:'+PEOPLE[ppl[0]].bg+';color:'+PEOPLE[ppl[0]].c+';';
-      if (isMe) style += 'box-shadow:inset 0 0 0 2px '+PEOPLE[me].c+';';
-      const who = ppl.length===1 ? '<span class="p">'+esc(PEOPLE[ppl[0]].short)+'</span>'
-        : ppl.length ? '<span class="ini">'+ppl.map(q=>'<span style="color:'+PEOPLE[q].c+'">'+PEOPLE[q].ini+'</span>').join("")+'</span>'
-        : p.closed ? '<span class="p">Closed</span>' : '<span class="p"></span>';
-      const label = fd(ds)+": "+(ppl.length ? ppl.join(", ") : p.closed ? "closed"+(p.reason?" ("+p.reason+")":"") : "nobody yet")+(isMe?" (you)":"")+
-        (p.oneOff && !p.closed ? ", changed hours "+p.start+"–"+p.end : "")+(evs.length ? ", event: "+evs.map(e=>e.title).join(", ") : "");
-      cells += '<button class="'+cls+'"'+(style?' style="'+style+'"':'')+' data-day="'+ds+'" aria-label="'+esc(label)+'">'+(evs.length?'<span class="evdot" aria-hidden="true"></span>':'')+'<span class="n">'+d+'</span>'+who+'</button>';
-    }
-    html += '<div class="sec">'+MONSL[m]+' '+y+'<span>You: '+mine+' shift'+(mine===1?"":"s")+', '+fmt(mineH)+'h</span></div>'+
-      '<div class="cal"><div class="wk">'+["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(x=>'<div>'+x+'</div>').join("")+'</div><div class="days">'+cells+'</div></div>';
+  const t = tIso(), mm = monthNo(t)+rotaOff, y = Math.floor(mm/12), m = mm%12;
+  const lead = (new Date(y,m,1).getDay()+6)%7, dim = new Date(y,m+1,0).getDate();
+  let mine = 0, mineH = 0, cells = "";
+  for (let i=0;i<lead;i++) cells += '<div class="cell blank"></div>';
+  for (let d=1; d<=dim; d++){
+    const ds = y+"-"+pad(m+1)+"-"+pad(d), p = shiftPattern(ds), ppl = onDay(ds), isMe = ppl.includes(me);
+    if (isMe){ mine++; mineH += shiftOf(me,ds).hours; }
+    const evs = eventsOn(ds);
+    const cls = "cell"+(ds<t?" past":"")+(ds===t?" today":"")+(p.closed?" closed":"")+(p.oneOff?" changed":"");
+    let style = "";
+    if (ppl.length===1) style = 'background:'+PEOPLE[ppl[0]].bg+';color:'+PEOPLE[ppl[0]].c+';';
+    if (isMe) style += 'box-shadow:inset 0 0 0 2px '+PEOPLE[me].c+';';
+    const whoTxt = ppl.length===1 ? '<span class="p">'+esc(PEOPLE[ppl[0]].short)+'</span>'
+      : ppl.length ? '<span class="ini">'+ppl.map(q=>'<span style="color:'+PEOPLE[q].c+'">'+PEOPLE[q].ini+'</span>').join("")+'</span>'
+      : p.closed ? '<span class="p">Closed</span>' : '<span class="p"></span>';
+    const label = fd(ds)+": "+(ppl.length ? ppl.join(", ") : p.closed ? "closed"+(p.reason?" ("+p.reason+")":"") : "nobody yet")+(isMe?" (you)":"")+
+      (p.oneOff && !p.closed ? ", changed hours "+p.start+"–"+p.end : "")+(evs.length ? ", event: "+evs.map(e=>e.title).join(", ") : "");
+    cells += '<button class="'+cls+'"'+(style?' style="'+style+'"':'')+' data-day="'+ds+'" aria-label="'+esc(label)+'">'+(evs.length?'<span class="evdot" aria-hidden="true"></span>':'')+'<span class="n">'+d+'</span>'+whoTxt+'</button>';
   }
-  html += '<div class="pager"><button type="button" data-rp="-1">‹ Earlier</button>'+(rotaOff<0?'<button type="button" data-rp="1">Later ›</button>':'')+'</div>';
-  html += '<p class="hint">Tap a day to see shift times, change who’s on, add an event, or close, open or change the hours for that day. Past days can be changed too, to fill in what happened. Changes show for everyone.</p>';
+  let html = '<div class="mnav"><button type="button" data-rp="-1" aria-label="Previous month">‹</button><div class="mid"><b>'+MONSL[m]+' '+y+'</b><span>You: '+mine+' shift'+(mine===1?"":"s")+', '+fmt(mineH)+'h</span></div><button type="button" data-rp="1" aria-label="Next month">›</button></div>';
+  html += '<div class="cal"><div class="wk">'+["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(x=>'<div>'+x+'</div>').join("")+'</div><div class="days">'+cells+'</div></div>';
+  html += '<div class="legend" style="margin-top:12px">'+STAFF.map(k=>'<span>'+sw(k)+esc(k)+'</span>').join("")+'<span><span class="sw" style="background:var(--c-event)"></span>Event</span></div>';
+  if (rotaOff!==0) html += '<button type="button" class="today-link" style="margin-top:14px" data-rp="0">Back to this month</button>';
+  html += '<p class="hint">Tap a day to put people on or off, change your hours, add an event, or open or close the wall.</p>';
   $("rotaBody").innerHTML = html;
 }
 
-function hoursFor(ppl){
+/* ---------- hours: totals, then every entry month by month ---------- */
+function historyItems(ppl){
   const D = derive(ppl);
-  const types = TYPES.map(c=>({c,h:sum(D.done.filter(x=>x.cat===c.id).map(x=>x.hours))})).filter(x=>x.h>0);
-  const max = Math.max(1,...types.map(x=>x.h));
-  const months = {};
-  D.done.forEach(x=>{ const k=x.date.slice(0,7); months[k]=(months[k]||0)+x.hours; });
-  return '<div class="sec">Paid and unpaid</div><div class="card"><div class="mrow"><span>Paid hours (shifts and events)</span><span class="num">'+fmt(D.paidH)+'h</span></div>'+
-    '<div class="mrow"><span>Sweat equity (all other work, unpaid)</span><span class="num">'+fmt(D.sweat)+'h</span></div></div>'+
-    '<div class="sec">By type</div><div class="card typ">'+(types.length?types.map(x=>'<span>'+esc(x.c.label)+(isPaid(x.c.id)?'<span class="badge">Paid</span>':'')+'</span><span class="num">'+fmt(x.h)+'h</span><span class="tr"><i style="width:'+(x.h/max*100)+'%;background:'+x.c.c+'"></i></span>').join(""):'<span>Nothing logged yet</span>')+'</div>'+
-    '<div class="sec">By month</div><div class="card">'+(Object.keys(months).length?Object.keys(months).sort().reverse().map(k=>{ const [y,m]=k.split("-").map(Number); return '<div class="mrow"><span>'+MONSL[m-1]+' '+y+'</span><span class="num">'+fmt(months[k])+'h</span></div>'; }).join(""):'<div class="mrow"><span>Nothing yet</span></div>')+'</div>';
+  return D.past.map(s=>({k:"shift",id:s.date,person:s.person,date:s.date,cat:"shift",hours:s.hours,note:s.note}))
+    .concat(D.evPast.map(x=>({k:"event",id:x.id,person:x.person,date:x.date,cat:"event",hours:x.hours,note:x.title+(x.note?" – "+x.note:"")})))
+    .concat(state.logs.filter(l=>ppl.includes(l.person)).map(l=>({k:"log",id:l.id,person:l.person,date:l.date,cat:l.cat,hours:l.hours,note:l.note})))
+    .sort((a,b)=>b.date.localeCompare(a.date) || a.person.localeCompare(b.person));
 }
 function renderHours(){
-  const ppl = whose(hoursWho);
-  let html = seg("hours", hoursWho);
-  if (hoursWho==="all"){
+  const sel = curWho(), ppl = whose(sel), all = sel==="all", items = historyItems(ppl);
+  let html = seg();
+  if (all){
     const per = STAFF.map(p=>derive([p]));
-    html += '<div class="sec">Per person</div><div class="card cmp"><span></span>'+STAFF.map(p=>'<span class="ch">'+sw(p)+esc(PEOPLE[p].short)+'</span>').join("")+
-      [["worked","Worked"],["month","This month"],["booked","Booked ahead"]].map(([k,l])=>'<span class="rh">'+l+'</span>'+per.map(D=>'<b class="num">'+fmt(D[k])+'</b>').join("")).join("")+'</div>';
+    html += '<div class="card cmp" style="margin-top:12px"><span></span>'+STAFF.map(p=>'<span class="ch">'+sw(p)+esc(PEOPLE[p].short)+'</span>').join("")+
+      [["paidH","Paid hours"],["sweat","Unpaid hours"],["booked","Booked ahead"]].map(([k,l])=>'<span class="rh">'+l+'</span>'+per.map(D=>'<b class="num">'+fmt(D[k])+'</b>').join("")).join("")+'</div>';
   } else {
     const D = derive(ppl);
-    html += '<div class="stats" style="margin-top:12px"><div class="stat"><b class="num">'+fmt(D.worked)+'</b><span>hours worked</span></div><div class="stat"><b class="num">'+fmt(D.month)+'</b><span>this month</span></div><div class="stat"><b class="num">'+fmt(D.booked)+'</b><span>booked ahead</span></div></div>';
+    html += '<div class="stats" style="margin-top:12px"><div class="stat"><b class="num">'+fmt(D.paidH)+'</b><span>paid hours (shifts, events)</span></div><div class="stat"><b class="num">'+fmt(D.sweat)+'</b><span>unpaid hours (sweat equity)</span></div><div class="stat"><b class="num">'+fmt(D.booked)+'</b><span>booked ahead</span></div></div>';
   }
-  html += hoursFor(ppl);
-  html += '<button type="button" class="addrow" style="margin-top:18px" data-open="history">See every entry (and edit yours) ›</button>';
-  html += '<div class="links"><button type="button" class="link" id="hoursCsv">Download CSV</button><button type="button" class="link" id="exportAll">Export all data</button></div>'+
-    '<p class="hint">Shifts and events count once they’ve finished. Only shifts and events are paid; everything else is logged as sweat equity. “Export all data” saves one CSV per table, ready to import into a Google Sheet.</p>';
-  $("hoursBody").innerHTML = html;
-}
-
-function renderHist(){
-  const ppl = whose(histWho), items = historyItems(ppl), all = histWho==="all";
-  let html = seg("hist", histWho);
-  if (!items.length){ $("histBody").innerHTML = html+'<p class="hint">Nothing logged yet.</p>'; return; }
+  if (!items.length) html += '<p class="hint">Nothing logged yet.</p>';
   const g = {}; items.forEach(i=>(g[i.date.slice(0,7)] ||= []).push(i));
   html += Object.keys(g).sort().reverse().map(k=>{
     const [y,m] = k.split("-").map(Number);
     return '<div class="sec">'+MONSL[m-1]+' '+y+'<span class="num">'+fmt(sum(g[k].map(i=>i.hours||0)))+'h</span></div><div class="card">'+g[k].map(i=>{
       const d = parse(i.date), c = CAT[i.cat] || CAT.other, mine = i.person===me;
-      const inner = '<span class="sw" style="background:'+c.c+'"></span><span class="dt">'+DAYS[d.getDay()]+' '+d.getDate()+'</span><span class="tx"><b>'+esc(c.label)+(all?' · '+esc(PEOPLE[i.person].short):'')+'</b>'+(i.note?'<span>'+esc(i.note)+'</span>':'')+'</span>'+
+      const attr = i.k==="log" ? (mine ? 'data-log="'+esc(i.id)+'"' : '') : i.k==="event" ? 'data-event="'+esc(i.id)+'"' : 'data-day="'+esc(i.date)+'"';
+      const inner = '<span class="sw" style="background:'+c.c+'"></span><span class="dt">'+DAYS[d.getDay()]+' '+d.getDate()+'</span><span class="tx"><b>'+esc(c.label)+(all?' · '+esc(PEOPLE[i.person]?PEOPLE[i.person].short:i.person):'')+'</b>'+(i.note?'<span>'+esc(i.note)+'</span>':'')+'</span>'+
         (i.hours==null ? (mine?'<span class="miss">Add hours</span>':'<span class="hr">–</span>') : '<span class="hr num">'+fmt(i.hours)+'h</span>');
-      return mine ? '<button class="ent" data-'+i.k+'="'+esc(i.id)+'">'+inner+'</button>' : '<div class="ent">'+inner+'</div>';
+      return attr ? '<button class="ent" '+attr+'>'+inner+'</button>' : '<div class="ent">'+inner+'</div>';
     }).join("")+'</div>';
   }).join("");
-  if (!all && histWho!==me) html += '<p class="hint">You can see '+esc(histWho)+'’s entries but only they can change them.</p>';
-  $("histBody").innerHTML = html;
+  html += '<p class="hint">Shifts and events count once they’ve finished and are paid. Everything else is unpaid sweat equity. Tap a shift or event to change it on the rota; tap your other work to edit it.</p>';
+  $("hoursBody").innerHTML = html;
 }
 
-function renderCosts(){
-  const ppl = whose(costWho), all = costWho==="all";
-  const list = state.expenses.filter(e=>ppl.includes(e.person)).sort((a,b)=>b.date.localeCompare(a.date));
-  const unpaid = list.filter(e=>e.status==="unpaid"), paid = list.filter(e=>e.status==="reimbursed");
-  const row = e => {
-    const mine = e.person===me, can = (mine && e.status==="unpaid") || payroll();
-    const sub = e.status==="reimbursed" ? 'Reimbursed'+(e.method?' · '+METHODS[e.method]:'')+(e.reimbursedAt?' · '+fd(iso(new Date(e.reimbursedAt))):'') : '';
-    const inner = sw(e.person)+'<span class="dt">'+fd(e.date).replace(/ \w+$/,"")+'</span><span class="tx"><b>'+esc(e.description)+'</b><span>'+esc([ppl.length>1||!mine?e.person:"", sub].filter(Boolean).join(" · "))+'</span></span><span><span class="hr num">'+gbp(e.amount)+'</span>'+(can?'<span class="chev">'+(e.status==="unpaid"?(mine?"Edit":"Pay back"):"Undo")+'</span>':'')+'</span>';
-    return can ? '<button class="ent" data-cost="'+esc(e.id)+'">'+inner+'</button>' : '<div class="ent">'+inner+'</div>';
-  };
-  let html = seg("cost", costWho);
-  html += '<div class="sec">Totals</div><div class="card">'+ppl.map(p=>{
-    const mine = state.expenses.filter(e=>e.person===p);
-    return '<div class="mrow"><span>'+sw(p)+esc(p===me?"You":p)+'</span><span class="num">'+gbp(sum(mine.filter(e=>e.status==="unpaid").map(e=>e.amount)))+' unpaid · '+gbp(sum(mine.filter(e=>e.status==="reimbursed").map(e=>e.amount)))+' paid back</span></div>';
-  }).join("")+'</div>';
-  html += '<div class="sec">Unpaid<span class="num">'+gbp(sum(unpaid.map(e=>e.amount)))+'</span></div><div class="card">'+(unpaid.length?unpaid.map(row).join(""):'<div class="empty">Nothing unpaid.</div>')+'</div>';
-  html += '<div class="sec">Reimbursed<span class="num">'+gbp(sum(paid.map(e=>e.amount)))+'</span></div><div class="card">'+(paid.length?paid.map(row).join(""):'<div class="empty">Nothing reimbursed yet.</div>')+'</div>';
-  html += '<div class="links"><button type="button" class="link" id="costCsv">Download CSV</button></div>';
-  const pr = payrollNames();
-  html += '<p class="hint">Paid for something yourself? Add it above to get it back. '+(payroll() ? 'You mark costs as reimbursed: tap one to do it.' : (pr.length ? esc(pr.join(" and "))+' marks costs as reimbursed.' : '')+' You can change or delete your own costs until they’re paid back.')+'</p>';
-  $("costBody").innerHTML = html;
-}
-
-/* ---------- pay ---------- */
-let payWho = null;
-const payrollNames = () => (state.people||[]).filter(p=>p.payroll).map(p=>p.name);
-const ownName = (p, cap) => p===me ? (cap?"You":"you") : p;
+/* ---------- money: pay and costs in one place ---------- */
 function payFields(x){            // the form used to record or change a payment (payroll only)
   x = x || {};
-  const r = rateOn(tIso()).shift;
-  return '<div class="row2"><div class="field"><label class="lbl" for="yWho">Paid to</label><select id="yWho">'+STAFF.map(p=>'<option'+(p===(x.person||(payWho&&payWho!=="all"?payWho:STAFF[0]))?' selected':'')+'>'+esc(p)+'</option>').join("")+'</select></div>'+
+  const r = rateOn(tIso()).shift, sel = curWho();
+  return '<div class="row2"><div class="field"><label class="lbl" for="yWho">Paid to</label><select id="yWho">'+STAFF.map(p=>'<option'+(p===(x.person||(sel!=="all"?sel:STAFF[0]))?' selected':'')+'>'+esc(p)+'</option>').join("")+'</select></div>'+
     '<div class="field"><label class="lbl" for="yDate">Paid on</label><input type="date" id="yDate" value="'+esc(x.date||tIso())+'"></div></div>'+
     '<div class="row2"><div class="field"><label class="lbl" for="yHours">Hours paid</label><input type="number" id="yHours" inputmode="decimal" step="0.25" min="0" value="'+(x.hours!=null?x.hours:"")+'" placeholder="e.g. 13"></div>'+
     '<div class="field"><label class="lbl" for="yAmt">Amount</label><div class="money"><span>£</span><input type="text" id="yAmt" inputmode="decimal" autocomplete="off" value="'+(x.amount!=null?esc(x.amount.toFixed(2)):"")+'" placeholder="0.00"></div></div></div>'+
@@ -324,44 +270,53 @@ document.addEventListener("input", e=>{     // hours paid → amount, until the 
   if (e.target.id==="yHours"){ const a = $("yAmt"), h = Number(e.target.value);
     if (a && !a.dataset.touched) a.value = h>0 ? (Math.round(h*rateOn($("yDate").value||tIso()).shift*100)/100).toFixed(2) : ""; }
 });
-function renderPay(){
-  const ppl = whose(payWho), all = payWho==="all", P = payFor(ppl), R = rateOn(tIso());
-  let html = seg("pay", payWho);
+function renderMoney(){
+  const sel = curWho(), ppl = whose(sel), all = sel==="all", P = payFor(ppl), R = rateOn(tIso());
+  const costs = state.expenses.filter(e=>ppl.includes(e.person)).sort((a,b)=>b.date.localeCompare(a.date));
+  const unpaid = costs.filter(e=>e.status==="unpaid"), back = costs.filter(e=>e.status==="reimbursed");
+  const C = sum(unpaid.map(e=>e.amount));
+  let html = seg();
   if (all){
-    const per = STAFF.map(p=>payFor([p]));
-    html += '<div class="sec">Per person</div><div class="card cmp"><span></span>'+STAFF.map(p=>'<span class="ch">'+sw(p)+esc(PEOPLE[p].short)+'</span>').join("")+
-      [["earned","Earned",gbp],["paid","Paid",gbp],["owed","Owed",gbp],["sweat","Sweat equity",h=>fmt(h)+"h"]].map(([k,l,f])=>'<span class="rh">'+l+'</span>'+per.map(X=>'<b class="num">'+f(X[k])+'</b>').join("")).join("")+'</div>';
-    html += '<div class="big-owed"><small>Owed to everyone now</small><b class="num">'+gbp(P.owed)+'</b><span>About '+fmt(Math.round(P.owed/R.shift*4)/4)+'h at '+gbp(R.shift)+'</span></div>';
+    html += '<div class="sec">Owed now</div><div class="card">'+STAFF.map(p=>{ const X = payFor([p]), c = owedTo(p);
+      return '<div class="ent" style="grid-template-columns:12px 1fr auto"><span class="sw" style="background:'+PEOPLE[p].c+'"></span><span class="tx"><b>'+esc(p)+'</b><span class="num">Pay '+gbp(X.owed)+' · costs '+gbp(c)+'</span></span><span class="hr num">'+gbp(Math.max(0,X.owed)+c)+'</span></div>'; }).join("")+'</div>';
   } else {
-    const who = ownName(payWho);
-    html += '<div class="big-owed"><small>'+(P.owed>=0?"Owed to "+esc(who)+" now":esc(ownName(payWho,true))+" "+(payWho===me?"have":"has")+" been paid ahead by")+'</small><b class="num">'+gbp(Math.abs(P.owed))+'</b>'+
-      '<span>About '+fmt(Math.round(Math.abs(P.owed)/R.shift*4)/4)+'h at the shift rate of '+gbp(R.shift)+'</span>'+
-      '<div class="mini"><div><small>Earned</small><b class="num">'+gbp(P.earned)+'</b></div><div><small>Paid</small><b class="num">'+gbp(P.paid)+'</b></div><div><small>Sweat equity</small><b class="num">'+fmt(P.sweat)+'h</b></div></div></div>';
-    html += '<div class="sec">How it adds up</div><div class="card">'+
-      '<div class="mrow"><span>Shifts · '+fmt(P.shiftH)+'h</span><span class="num">'+gbp(P.shiftE)+'</span></div>'+
-      '<div class="mrow"><span>Events · '+fmt(P.eventH)+'h</span><span class="num">'+gbp(P.eventE)+'</span></div>'+
-      '<div class="mrow"><span><b>Earned</b></span><span class="num"><b>'+gbp(P.earned)+'</b></span></div>'+
-      '<div class="mrow"><span>Paid so far'+(P.paidHours?' · '+fmt(P.paidHours)+'h':'')+'</span><span class="num">− '+gbp(P.paid)+'</span></div>'+
-      '<div class="mrow"><span><b>Owed now</b></span><span class="num"><b>'+gbp(P.owed)+'</b></span></div></div>';
+    const whoTxt = ownName(sel);
+    html += '<div class="big-owed"><small>Owed to '+esc(whoTxt)+' now</small><b class="num">'+gbp(Math.max(0,P.owed)+C)+'</b>'+
+      '<div class="mini"><div><small>Pay</small><b class="num">'+gbp(P.owed)+'</b></div><div><small>Costs</small><b class="num">'+gbp(C)+'</b></div><div><small>Paid so far</small><b class="num">'+gbp(P.paid)+'</b></div></div></div>';
   }
-  if (payroll()) html += '<button type="button" class="logbtn" style="margin-top:14px" data-paynew>+ Record a payment</button>';
+  // pay
+  html += '<div class="sec">Pay<span>Shifts '+gbp(R.shift)+'/h · events '+gbp(R.event)+'/h</span></div><div class="card">'+
+    '<div class="mrow"><span>Shifts · '+fmt(P.shiftH)+'h</span><span class="num">'+gbp(P.shiftE)+'</span></div>'+
+    '<div class="mrow"><span>Events · '+fmt(P.eventH)+'h</span><span class="num">'+gbp(P.eventE)+'</span></div>'+
+    '<div class="mrow"><span>Paid so far'+(P.paidHours?' · '+fmt(P.paidHours)+'h':'')+'</span><span class="num">− '+gbp(P.paid)+'</span></div>'+
+    '<div class="mrow"><span><b>Pay owed</b></span><span class="num"><b>'+gbp(P.owed)+'</b></span></div></div>';
   const pays = P.pays.slice().sort((a,b)=>b.date.localeCompare(a.date));
   html += '<div class="sec">Payments<span class="num">'+gbp(P.paid)+'</span></div><div class="card">'+(pays.length ? pays.map(x=>{
     const inner = sw(x.person)+'<span class="dt">'+fd(x.date)+'</span><span class="tx"><b>'+esc(ownName(x.person,true))+(x.hours?' · '+fmt(x.hours)+'h':'')+'</b><span>'+esc([METHODS[x.method], x.note].filter(Boolean).join(" · "))+'</span></span>'+
       '<span><span class="hr num">'+gbp(x.amount)+'</span>'+(payroll()?'<span class="chev">Edit</span>':'')+'</span>';
     return payroll() ? '<button class="ent" data-pay="'+esc(x.id)+'">'+inner+'</button>' : '<div class="ent">'+inner+'</div>';
   }).join("") : '<div class="empty">No payments recorded yet.</div>')+'</div>';
+  // costs
+  const crow = e => {
+    const mine = e.person===me, can = (mine && e.status==="unpaid") || payroll();
+    const sub = e.status==="reimbursed" ? 'Paid back'+(e.method?' · '+METHODS[e.method]:'')+(e.reimbursedAt?' · '+fd(iso(new Date(e.reimbursedAt))):'') : '';
+    const inner = sw(e.person)+'<span class="dt">'+fd(e.date).replace(/ \w+$/,"")+'</span><span class="tx"><b>'+esc(e.description)+'</b><span>'+esc([all||!mine?e.person:"", sub].filter(Boolean).join(" · "))+'</span></span><span><span class="hr num">'+gbp(e.amount)+'</span>'+(can?'<span class="chev">'+(e.status==="unpaid"?(mine?"Edit":"Pay back"):"Undo")+'</span>':'')+'</span>';
+    return can ? '<button class="ent" data-cost="'+esc(e.id)+'">'+inner+'</button>' : '<div class="ent">'+inner+'</div>';
+  };
+  html += '<div class="sec">Costs to pay back<span class="num">'+gbp(C)+'</span></div><div class="card">'+(unpaid.length?unpaid.map(crow).join(""):'<div class="empty">Nothing to pay back.</div>')+'</div>';
+  html += '<button type="button" class="addrow" style="margin-top:8px" data-costnew>+ Add a cost I paid for</button>';
+  if (back.length) html += '<details class="card" style="margin-top:12px"><summary>Costs paid back · '+gbp(sum(back.map(e=>e.amount)))+'</summary>'+back.map(crow).join("")+'</details>';
+  // monthly statement
   const months = {};
-  P.lines.forEach(x=>{ const m = months[x.date.slice(0,7)] ||= {e:0,h:0,p:0}; m.e += x.amount; m.h += x.hours; });
-  P.pays.forEach(x=>{ const m = months[x.date.slice(0,7)] ||= {e:0,h:0,p:0}; m.p += x.amount; });
+  P.lines.forEach(x=>{ const mo = months[x.date.slice(0,7)] ||= {e:0,h:0,p:0}; mo.e += x.amount; mo.h += x.hours; });
+  P.pays.forEach(x=>{ const mo = months[x.date.slice(0,7)] ||= {e:0,h:0,p:0}; mo.p += x.amount; });
   const mk = Object.keys(months).sort().reverse();
-  html += '<div class="sec">By month</div><div class="card">'+(mk.length ? mk.map(k=>{ const [y,m] = k.split("-").map(Number), M = months[k];
-    return '<div class="mrow"><span>'+MONSL[m-1]+' '+y+'</span><span class="num">Earned '+gbp(M.e)+' ('+fmt(M.h)+'h) · Paid '+gbp(M.p)+'</span></div>'; }).join("") : '<div class="empty">Nothing yet.</div>')+'</div>';
-  html += '<div class="links"><button type="button" class="link" id="payCsv">Download pay statement (CSV)</button></div>';
+  if (mk.length) html += '<details class="card" style="margin-top:12px"><summary>Pay month by month</summary>'+mk.map(k=>{ const [y,m] = k.split("-").map(Number), M = months[k];
+    return '<div class="mrow"><span>'+MONS[m-1]+' '+y+'</span><span class="num">'+fmt(M.h)+'h · earned '+gbp(M.e)+' · paid '+gbp(M.p)+'</span></div>'; }).join("")+'</details>';
   const pr = payrollNames();
-  html += '<p class="hint">Shifts are paid at '+gbp(R.shift)+' an hour and events (parties, socials) at '+gbp(R.event)+', once they’ve finished. Other work is sweat equity and isn’t paid. '+
-    (payroll() ? "You record payments; tap one to change or delete it." : pr.length ? "Only "+esc(pr.join(" and "))+" can record payments." : "")+'</p>';
-  $("payBody").innerHTML = html;
+  html += '<p class="hint">Only shifts and events are paid; other work is sweat equity. '+
+    (payroll() ? "You record payments (＋ Add) and mark costs paid back: tap one to change it." : pr.length ? esc(pr.join(" and "))+" records payments and pays back costs." : "")+' Downloads are under your initial on the home screen.</p>';
+  $("moneyBody").innerHTML = html;
 }
 let payId = null;
 function openPay(id){            // id = a payment to change, or null to record a new one
@@ -377,7 +332,7 @@ function openPay(id){            // id = a payment to change, or null to record 
   if (x) $("yAmt").dataset.touched = "1"; else showOwed();
   $("paySheet").showModal();
 }
-function showOwed(){ const el = $("yOwed"); if (!el) return; const P = payFor([$("yWho").value]); el.textContent = $("yWho").value+" is owed "+gbp(P.owed)+" (about "+fmt(Math.round(P.owed/rateOn(tIso()).shift*4)/4)+"h)."; }
+function showOwed(){ const el = $("yOwed"); if (!el) return; const P = payFor([$("yWho").value]); el.textContent = $("yWho").value+" is owed "+gbp(P.owed)+" in pay (about "+fmt(Math.round(P.owed/rateOn(tIso()).shift*4)/4)+"h)."; }
 $("paySheetBody").addEventListener("change", e=>{ if (e.target.id==="yWho") showOwed(); });
 $("paySheetBody").addEventListener("click", e=>{
   const b = e.target.closest("[data-yact]"); if (!b) return;
@@ -392,30 +347,61 @@ $("paySheetBody").addEventListener("click", e=>{
   $("paySheet").close();
 });
 function payCsv(){
-  const P = payFor(whose(payWho));
+  const sel = curWho(), P = payFor(whose(sel));
   const rows = P.lines.map(x=>[x.date,x.person,x.cat==="event"?"Event"+(x.title?": "+x.title:""):"Shift",x.hours,x.rate.toFixed(2),x.amount.toFixed(2),""])
     .concat(P.pays.map(x=>[x.date,x.person,"Payment ("+METHODS[x.method]+")"+(x.note?": "+x.note:""),x.hours,"","",x.amount.toFixed(2)]))
     .sort((a,b)=>a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
   rows.push(["","","Total","","",P.earned.toFixed(2),P.paid.toFixed(2)], ["","","Owed now","","",P.owed.toFixed(2),""]);
-  download("hangout-pay-"+fileWho(payWho)+"-"+tIso()+".csv", [["Date","Person","What","Hours","Rate (GBP/h)","Earned (GBP)","Paid (GBP)"]].concat(rows));
+  download("hangout-pay-"+fileWho(sel)+"-"+tIso()+".csv", [["Date","Person","What","Hours","Rate (GBP/h)","Earned (GBP)","Paid (GBP)"]].concat(rows));
 }
 
+/* ---------- Add (the ＋ button) and the "me" sheet (downloads) ---------- */
+function openAdd(){
+  const ch = (attr, dot, t, s) => '<button type="button" class="choice" '+attr+'><span class="dot" style="background:'+dot+'"></span><span><b>'+t+'</b><small>'+s+'</small></span><span class="chev" aria-hidden="true">›</span></button>';
+  $("addSheetBody").innerHTML = '<h3 tabindex="-1" autofocus>Add</h3>'+
+    ch('data-addk="shift"', "var(--c-shift)", "A shift or event", "Opens the rota: tap the day. Shifts and events are paid.")+
+    ch('data-addk="log"', "var(--c-setting)", "Other work", "Route setting, admin, maintenance… Unpaid (sweat equity).")+
+    ch('data-addk="cost"', "var(--c-board)", "A cost to claim back", "Something you paid for yourself.")+
+    (payroll() ? ch('data-addk="pay"', "var(--accent)", "A payment", "Pay someone for their shifts.") : "")+
+    '<button type="button" class="shut" data-close>Cancel</button>';
+  $("addSheet").showModal();
+}
+$("addSheetBody").addEventListener("click", e=>{
+  const b = e.target.closest("[data-addk]"); if (!b) return;
+  const k = b.dataset.addk, run = ()=>{ if (k==="shift") goTab("rota"); else if (k==="log") openLog(); else if (k==="cost") openCost(null); else openPay(null); };
+  if (history.state && history.state.sheet){ afterBack = run; $("addSheet").close(); }   // wait until Back has removed the sheet's history entry
+  else { $("addSheet").close(); run(); }
+});
+function openMe(){
+  const sel = curWho(), lbl = sel==="all" ? "everyone" : sel===me ? "you" : sel;
+  $("meSheetBody").innerHTML = '<h3 tabindex="-1" autofocus>'+esc(me)+'</h3><div class="sub">Signed in on this phone'+(payroll()?' · payroll':'')+'. '+$("sync").textContent.replace(/^.*· /,"")+'</div>'+
+    '<div class="sec" style="margin-top:6px">Downloads (CSV) for '+esc(lbl)+'</div><div class="card acts-list" style="margin-top:0">'+
+    row('data-dl="hours"', "Hours", "Every shift, event and piece of work")+row('data-dl="pay"', "Pay statement", "Earned, paid and owed")+row('data-dl="costs"', "Costs", "Everything claimed and paid back")+'</div>'+
+    '<div class="card acts-list">'+row('data-dl="all"', "Export all data", "One CSV per table, ready for a Google Sheet. Best on a computer.")+'</div>'+
+    '<p class="hint">To change whose downloads these are, pick Me, a name or Everyone at the top of Hours or Money.</p>'+
+    '<button type="button" class="shut" data-close>Close</button>';
+  $("meSheet").showModal();
+}
+$("meSheetBody").addEventListener("click", e=>{
+  const b = e.target.closest("[data-dl]"); if (!b) return;
+  const k = b.dataset.dl;
+  if (k==="hours") hoursCsv(); else if (k==="pay") payCsv(); else if (k==="costs") costCsv();
+  else { toast("Preparing 9 CSV files…"); exportAll().catch(()=>toast("Export failed – are you online?")); }
+});
+
 /* ---------- navigation ---------- */
-const RENDER = {rota:renderRota, hours:renderHours, history:renderHist, costs:renderCosts, pay:renderPay};
+const RENDER = {rota:renderRota, hours:renderHours, money:renderMoney};
 /* Each open screen is one browser history entry, so the phone's back button (or swipe) and the
    browser's Back close screens and pop-up sheets instead of leaving the app.
    history.state = {hh: number of screens open, sheet: true while a sheet is open}. */
-let stack = [], pendingTab = null;
-const TAB_VIEWS = ["rota","log","hours","pay"];
+let stack = [], pendingTab = null, afterBack = null;
+const TAB_VIEWS = ["rota","hours","money"];
+const OLD_HASH = {pay:"money", costs:"money", history:"hours"};   // addresses from before Dec 2026
 const depth = () => (history.state && history.state.hh) || 0;
 const baseUrl = () => location.pathname + location.search;
 const urlNow = () => stack.length ? "#"+stack[stack.length-1] : baseUrl();
 function open(v){
   if (v==="rota") rotaOff = 0;
-  if (v==="hours" && !hoursWho) hoursWho = me;
-  if (v==="history" && !histWho) histWho = me;
-  if (v==="costs"){ if (!costWho) costWho = me; resetCostForm(); }
-  if (v==="pay" && !payWho) payWho = me;
   if (RENDER[v]) RENDER[v]();
   const el = $("v-"+v); el.classList.add("open"); el.scrollTop = 0; stack.push(v);
   const st = {hh:stack.length};
@@ -440,8 +426,9 @@ function goHome(then){                 // close every screen, then optionally op
   setTab();
 }
 function goTab(v){
+  if (v==="add"){ openAdd(); return; }
   if (v==="home"){ if (stack.length) goHome(); return; }
-  if (stack.length===1 && stack[0]===v && v!=="log"){ $("v-"+v).scrollTo({top:0,behavior:"smooth"}); return; }
+  if (stack.length===1 && stack[0]===v){ $("v-"+v).scrollTo({top:0,behavior:"smooth"}); return; }
   if (!stack.length){ openTab(v); return; }
   goHome(v);
 }
@@ -459,8 +446,9 @@ window.addEventListener("popstate", e=>{
   while (stack.length > want) closeTop();
   if (pendingTab && !stack.length){ const t = pendingTab; pendingTab = null; openTab(t); instantOff(); }
   setTab();
+  if (afterBack){ const f = afterBack; afterBack = null; f(); }
 });
-/* Sheets (day picker, cost editor) also get a history entry, so Back closes them first. */
+/* Sheets (day sheet, Add, payments, costs) also get a history entry, so Back closes them first. */
 document.querySelectorAll("dialog").forEach(d=>{
   const show = d.showModal.bind(d);
   d.showModal = ()=>{ show(); if (!(history.state && history.state.sheet)) history.pushState({hh:stack.length, sheet:true}, "", location.href); };
@@ -468,92 +456,58 @@ document.querySelectorAll("dialog").forEach(d=>{
 });
 $("tabbar").addEventListener("click", e=>{ const b = e.target.closest("[data-tab]"); if (b && me) goTab(b.dataset.tab); });
 function startNav(){                   // on start-up: reopen the screen in the address (e.g. #rota after a reload)
-  const v = location.hash.slice(1);
+  const h = location.hash.slice(1), v = OLD_HASH[h] || h;
   stack.forEach(x=>$("v-"+x).classList.remove("open")); stack = [];
   history.replaceState({hh:0}, "", baseUrl());
-  if (TAB_VIEWS.concat("history","costs").includes(v) && v!=="log") open(v);
+  if (TAB_VIEWS.includes(v)) open(v);
   setTab();
 }
 document.addEventListener("keydown", e=>{ if (e.key==="Escape" && stack.length && !document.querySelector("dialog[open]")) back(); });
 
-/* ---------- log form ---------- */
+/* ---------- log form: other work only (unpaid). Shifts and events are changed on the rota. ---------- */
 const fDate=$("fDate"), fHours=$("fHours"), fNote=$("fNote");
-let edit=null, cat="website", touched=false;
-$("fCats").innerHTML = CATS.map(c=>'<button type="button" class="chip" data-cat="'+c.id+'" aria-pressed="false"><span class="sw" style="background:'+c.c+'"></span>'+esc(c.label)+'</button>').join("");
+let edit=null, cat="website";
+const LOG_CATS = CATS.filter(c=>c.id!=="shift");
 $("quick").innerHTML = [0.5,1,2,3,4].map(h=>'<button type="button" data-q="'+h+'">'+h+'h</button>').join("");
 const shiftHoursOn = ds => { const p = shiftPattern(ds); if (!p.closed) return p.hours; const [a,b] = defaultOpen(ds); return (mins(b)-mins(a))/60; };
-function setCat(c){ cat=c; document.querySelectorAll("#fCats .chip").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.cat===c))); if (c==="shift"&&!touched&&fDate.value) fHours.value=shiftHoursOn(fDate.value); auto(); }
-function auto(){
-  if (cat!=="shift"||!fDate.value){ $("auto").textContent=""; return; }
-  const p = shiftPattern(fDate.value);
-  if (p.closed){ const [a,b] = defaultOpen(fDate.value); $("auto").textContent = "Usually closed on "+fd(fDate.value)+". Logging a shift opens the day, "+a+"–"+b+"."; return; }
-  $("auto").innerHTML = 'Shift pattern: '+p.start+'–'+p.end+', '+p.hours+'h'+(Number(fHours.value)===p.hours?'':'. <button type="button" id="useAuto">Use '+p.hours+'h</button>');
-}
+function setCat(c){ cat=c; document.querySelectorAll("#fCats .chip").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.cat===c))); }
 function openLog(o){
-  o = o||{}; edit = o.edit||null; touched = false;
-  $("logTitle").textContent = o.title||"Log hours";
+  o = o||{}; edit = o.edit||null;
+  const cats = LOG_CATS.concat(o.cat && !LOG_CATS.some(c=>c.id===o.cat) && CAT[o.cat] ? [CAT[o.cat]] : []);   // old entries logged as "Shift" stay editable
+  $("fCats").innerHTML = cats.map(c=>'<button type="button" class="chip" data-cat="'+c.id+'" aria-pressed="false"><span class="sw" style="background:'+c.c+'"></span>'+esc(c.label)+'</button>').join("");
+  $("logTitle").textContent = o.title||"Log other work";
   fDate.value = o.date||tIso(); fNote.value = o.note||"";
-  const isShift = !!(edit && edit.kind==="shift");
-  fDate.disabled = isShift;
-  $("fCats").parentElement.hidden = isShift;
   setCat(o.cat||"website");
-  if (o.hours!=null){ fHours.value=o.hours; touched = (o.cat!=="shift") || o.hours!==shiftPattern(fDate.value).hours; }
-  else fHours.value = (o.cat==="shift") ? shiftPattern(fDate.value).hours : "";
-  auto();
-  $("del").hidden = !edit; $("del").textContent = isShift ? "Remove me" : "Delete";
+  fHours.value = o.hours!=null ? o.hours : "";
+  $("del").hidden = !edit;
   $("save").textContent = edit ? "Save changes" : "Log hours";
   open("log");
 }
-function openShift(ds){
-  const s = shiftOf(me, ds);
-  openLog({title:"Your shift · "+fd(ds),edit:{kind:"shift",date:ds},cat:"shift",date:ds,hours:s.hours,note:s.note});
-}
 $("fCats").addEventListener("click",e=>{ const b=e.target.closest("[data-cat]"); if (b) setCat(b.dataset.cat); });
-$("quick").addEventListener("click",e=>{ const b=e.target.closest("[data-q]"); if (b){ fHours.value=b.dataset.q; touched=true; auto(); } });
-$("minus").onclick=()=>{ fHours.value=Math.max(0,(Number(fHours.value)||0)-0.5); touched=true; auto(); };
-$("plus").onclick=()=>{ fHours.value=Math.min(24,(Number(fHours.value)||0)+0.5); touched=true; auto(); };
-fHours.addEventListener("input",()=>{ touched=true; auto(); });
-fDate.addEventListener("change",()=>{ if (cat==="shift"&&!touched) fHours.value=shiftHoursOn(fDate.value); auto(); });
-$("auto").addEventListener("click",e=>{ if (e.target.id==="useAuto"){ fHours.value=shiftPattern(fDate.value).hours; touched=false; auto(); } });
+$("quick").addEventListener("click",e=>{ const b=e.target.closest("[data-q]"); if (b) fHours.value=b.dataset.q; });
+$("minus").onclick=()=>{ fHours.value=Math.max(0,(Number(fHours.value)||0)-0.5); };
+$("plus").onclick=()=>{ fHours.value=Math.min(24,(Number(fHours.value)||0)+0.5); };
 $("form").addEventListener("submit",e=>{
   e.preventDefault();
   if (!fDate.value){ toast("Pick a day"); return; }
   const raw = fHours.value.trim(), h = raw==="" ? null : Number(raw);
-  if (h!=null && (!isFinite(h)||h<0||h>24)){ toast("Hours must be 0 to 24"); return; }
-  if (cat!=="shift" && h==null){ toast("Add the hours"); fHours.focus(); return; }
-  const date = fDate.value, note = fNote.value.trim().slice(0,500), calls = [];
-  if (cat==="shift"){
-    if (shiftPattern(date).closed){ const [st,en] = defaultOpen(date); calls.push(openDayWith(date, st, en, "")); }
-    const override = (h==null || h===shiftPattern(date).hours) ? null : h;
-    if (!onDay(date).includes(me)){ state.rota.push({date,person:me}); calls.push(()=>api.addRota(date,me)); }
-    state.shifts = state.shifts.filter(s=>!(s.person===me && s.date===date));
-    if (override!=null || note) state.shifts.push({person:me,date,hours:override,note});
-    calls.push(()=>api.saveShift({person:me,date,hours:override,note}));
-    if (edit && edit.kind==="log"){ const id = edit.id; state.logs = state.logs.filter(l=>l.id!==id); calls.push(()=>api.deleteLog(id)); }
-  } else {
-    const id = edit && edit.kind==="log" ? edit.id : uid(), log = {id,person:me,date,cat,hours:h,note};
-    state.logs = state.logs.filter(l=>l.id!==id).concat(log);
-    calls.push(()=>api.saveLog(log));
-  }
-  save(...calls);
+  if (h==null){ toast("Add the hours"); fHours.focus(); return; }
+  if (!isFinite(h)||h<0||h>24){ toast("Hours must be 0 to 24"); return; }
+  const date = fDate.value, note = fNote.value.trim().slice(0,500);
+  const id = edit ? edit.id : uid(), log = {id,person:me,date,cat,hours:h,note};
+  state.logs = state.logs.filter(l=>l.id!==id).concat(log);
+  save(()=>api.saveLog(log));
   back(); toast(edit?"Changes saved":"Hours logged");
 });
 $("del").onclick=()=>{
   if (!edit) return;
-  if (edit.kind==="shift"){
-    const date = edit.date;
-    state.rota = state.rota.filter(r=>!(r.date===date && r.person===me));
-    state.shifts = state.shifts.filter(s=>!(s.person===me && s.date===date));
-    save(()=>api.removeRota(date,me), ()=>api.deleteShift(me,date)); toast("You’re off the rota for "+fd(date));
-  } else {
-    const id = edit.id;
-    state.logs = state.logs.filter(l=>l.id!==id); save(()=>api.deleteLog(id)); toast("Deleted");
-  }
+  const id = edit.id;
+  state.logs = state.logs.filter(l=>l.id!==id); save(()=>api.deleteLog(id)); toast("Deleted");
   back();
 };
 
 /* ---------- day sheet: who's on, events, and changing that day's hours ---------- */
-let pickDay = null, mode = null, evOpen = null, evDraft = null;   // mode: null | "close" | "hours" | "event"
+let pickDay = null, mode = null, evOpen = null, evDraft = null;   // mode: null | "close" | "hours" | "mine" | "event"
 const pickerBusy = () => !!mode;        // a form is open in the sheet: don't redraw it under the person's fingers
 function openPicker(ds, evId){ pickDay = ds; mode = evId ? "event" : null; evOpen = evId || null; evDraft = null; renderPicker(); if (!$("picker").open) $("picker").showModal(); }
 const timeIn = (id, v) => '<input type="time" id="'+id+'" step="900" value="'+esc(v||"")+'">';
@@ -602,6 +556,13 @@ function renderPicker(){
       '<input type="text" id="closeReason" maxlength="200" autocomplete="off" placeholder="e.g. Bank holiday, repairs"></div>'+
       (ppl.length ? '<p class="hint" style="margin:0 4px 12px">This takes '+esc(ppl.join(" and "))+' off the rota for this day.</p>' : '')+
       '<div class="acts"><button type="button" class="danger" data-formcancel>Cancel</button><button type="submit" class="primary">Close this day</button></div></form>';
+  } else if (mode==="mine"){
+    const s = shiftOf(me, ds);
+    more += '<form class="card payform" id="mineForm" novalidate><div class="field"><label class="lbl" for="mHours">Your hours on this shift</label>'+
+      '<div class="step"><button type="button" data-mstep="-0.5" aria-label="Half an hour less">−</button><input type="number" id="mHours" inputmode="decimal" step="0.25" min="0" max="24" value="'+s.hours+'"><button type="button" data-mstep="0.5" aria-label="Half an hour more">+</button></div>'+
+      '<p class="auto">The shift is '+fmt(p.hours)+'h ('+p.start+'–'+p.end+'). Change it if you started late or stayed on.</p></div>'+
+      '<div class="field"><label class="lbl" for="mNote">Note</label><input type="text" id="mNote" maxlength="500" autocomplete="off" placeholder="Optional" value="'+esc(s.note||"")+'"></div>'+
+      '<div class="acts"><button type="button" class="danger" data-formcancel>Cancel</button><button type="submit" class="primary">Save my hours</button></div></form>';
   } else if (mode==="hours"){
     const st = p.closed ? dS : p.start, en = p.closed ? dE : p.end;
     more += '<form class="card payform" id="hoursForm" novalidate><div class="row2"><div class="field"><label class="lbl" for="hStart">Shift starts</label>'+timeIn("hStart",st)+'</div><div class="field"><label class="lbl" for="hEnd">Shift ends</label>'+timeIn("hEnd",en)+'</div></div>'+
@@ -610,7 +571,7 @@ function renderPicker(){
       '<div class="acts"><button type="button" class="danger" data-formcancel>Cancel</button><button type="submit" class="primary">'+(p.closed?"Open this day":"Save times")+'</button></div></form>';
   } else {
     let acts = "";
-    if (ppl.includes(me) && !p.closed) acts += row('data-shift="'+ds+'"', "Change my hours or add a note", "Your hours: "+fmt(shiftOf(me,ds).hours)+"h");
+    if (ppl.includes(me) && !p.closed) acts += row("data-mine", "Change my hours or add a note", "Your hours: "+fmt(shiftOf(me,ds).hours)+"h"+(shiftOf(me,ds).note?" · "+esc(shiftOf(me,ds).note):""));
     if (!p.closed) acts += row("data-hoursform", "Change the shift times", "Just for this day");
     if (p.oneOff) acts += row("data-reopen", "Back to the usual", base.closed ? "Closed" : "Shift "+base.start+"–"+base.end);
     if (!p.closed) acts += row("data-closeday", "Close the wall this day", "Bank holiday, repairs…", true);
@@ -649,6 +610,8 @@ $("picker").addEventListener("click",e=>{
     save(openDayWith(ds, st, en, closureOn(ds) ? closureOn(ds).reason : "")); toast(fd(ds)+" is open, "+st+"–"+en+". Now put people on."); return;
   }
   if (t.closest("[data-closeday]")){ mode = "close"; renderPicker(); $("closeReason").focus(); return; }
+  if (t.closest("[data-mine]")){ mode = "mine"; renderPicker(); $("mHours").focus(); return; }
+  const ms = t.closest("[data-mstep]"); if (ms){ const i = $("mHours"); i.value = Math.min(24, Math.max(0, (Number(i.value)||0) + Number(ms.dataset.mstep))); return; }
   if (t.closest("[data-hoursform]")){ mode = "hours"; renderPicker(); $("hStart").focus(); return; }
   if (t.closest("[data-formcancel]") || t.closest("[data-evcancel]")){ mode = null; evOpen = null; evDraft = null; renderPicker(); return; }
   if (t.closest("[data-evnew]")){ mode = "event"; evOpen = "new"; evDraft = null; renderPicker(); $("evTitle").focus(); return; }
@@ -677,6 +640,13 @@ $("pickMore").addEventListener("submit",e=>{
     state.closures = (state.closures||[]).filter(c=>c.date!==ds).concat({date:ds,reason,start:null,end:null});
     calls.push(()=>api.setDay(ds,{reason}));
     mode = null; save(...calls); toast(fd(ds)+" closed");
+  } else if (e.target.id==="mineForm"){
+    const raw = $("mHours").value.trim(), h = raw==="" ? null : Number(raw), note = $("mNote").value.trim().slice(0,500);
+    if (h!=null && (!isFinite(h) || h<0 || h>24)){ toast("Hours must be 0 to 24"); return; }
+    const override = (h==null || h===shiftPattern(ds).hours) ? null : h;
+    state.shifts = state.shifts.filter(s=>!(s.person===me && s.date===ds));
+    if (override!=null || note) state.shifts.push({person:me,date:ds,hours:override,note});
+    mode = null; save(()=>api.saveShift({person:me,date:ds,hours:override,note})); toast("Your hours for "+fd(ds)+": "+fmt(h==null?shiftPattern(ds).hours:h)+"h");
   } else if (e.target.id==="hoursForm"){
     const start = $("hStart").value, end = $("hEnd").value, reason = $("hReason").value.trim().slice(0,200);
     if (!/^\d\d:\d\d$/.test(start) || !/^\d\d:\d\d$/.test(end) || start>=end){ toast("The shift has to end after it starts"); return; }
@@ -705,34 +675,29 @@ $("pickMore").addEventListener("submit",e=>{
 });
 
 /* ---------- costs ---------- */
-const cDate=$("cDate"), cAmt=$("cAmt"), cDesc=$("cDesc");
-function resetCostForm(){ cDate.value = tIso(); cAmt.value = ""; cDesc.value = ""; }
 function readAmount(s){ const n = Number(String(s).replace(/[£,\s]/g,"")); return isFinite(n) && n>0 && n<1e6 ? Math.round(n*100)/100 : null; }
-$("costForm").addEventListener("submit",e=>{
-  e.preventDefault();
-  const amount = readAmount(cAmt.value), description = cDesc.value.trim().slice(0,300), date = cDate.value;
-  if (!date){ toast("Pick a day"); return; }
-  if (amount==null){ toast("Enter an amount, e.g. 12.50"); cAmt.focus(); return; }
-  if (!description){ toast("Say what it was"); cDesc.focus(); return; }
-  const x = {id:uid(),person:me,date,amount,description,status:"unpaid",reimbursedAt:null,method:null};
-  state.expenses.push(x); save(()=>api.saveExpense(x));
-  resetCostForm(); toast("Cost added – "+gbp(amount));
-});
 let costId = null;
-function openCost(id){
+const costFields = x => '<div class="row2"><div class="field"><label class="lbl" for="eDate">Day</label><input type="date" id="eDate" value="'+esc(x.date)+'"></div>'+
+  '<div class="field"><label class="lbl" for="eAmt">Amount</label><div class="money"><span>£</span><input type="text" id="eAmt" inputmode="decimal" autocomplete="off" placeholder="0.00" value="'+(x.amount!=null?esc(x.amount.toFixed(2)):"")+'"></div></div></div>'+
+  '<div class="field"><label class="lbl" for="eDesc">What was it?</label><input type="text" id="eDesc" maxlength="300" autocomplete="off" placeholder="e.g. Chalk, screws, printer paper" value="'+esc(x.description||"")+'"></div>';
+function openCost(id){              // id = a cost to change or pay back, or null to add a new one
+  const B = $("costSheetBody");
+  if (!id){
+    costId = null;
+    B.innerHTML = '<h3 tabindex="-1" autofocus>A cost to claim back</h3><div class="sub">Something you paid for yourself. '+esc(payrollNames().join(" and ")||"Payroll")+' pays it back.</div>'+costFields({date:tIso()})+
+      '<div class="acts"><button type="button" class="primary" data-cact="add">Add cost</button></div><button type="button" class="shut" data-close>Cancel</button>';
+    $("costSheet").showModal(); return;
+  }
   const x = state.expenses.find(e=>e.id===id); if (!x) return;
   const mine = x.person===me, pay = payroll();
   if (!(mine && x.status==="unpaid") && !pay) return;
-  costId = id; const B = $("costSheetBody");
-  const methods = '<div class="sec">Mark reimbursed – how was '+(mine?"it":esc(x.person))+' paid back?</div><div class="methods">'+Object.keys(METHODS).map(k=>'<button type="button" data-cact="paid" data-m="'+k+'">'+METHODS[k]+'</button>').join("")+'</div>';
+  costId = id;
+  const methods = '<div class="sec">Mark paid back – how was '+(mine?"it":esc(x.person))+' paid back?</div><div class="methods">'+Object.keys(METHODS).map(k=>'<button type="button" data-cact="paid" data-m="'+k+'">'+METHODS[k]+'</button>').join("")+'</div>';
   if (x.status==="unpaid" && !mine){
     B.innerHTML = '<h3 tabindex="-1" autofocus>'+esc(x.description)+'</h3><div class="sub">'+esc(x.person)+' · '+gbp(x.amount)+' · '+fd(x.date)+'</div>'+methods+
       '<button type="button" class="shut" data-close>Cancel</button>';
   } else if (x.status==="unpaid"){
-    B.innerHTML = '<h3 tabindex="-1" autofocus>Your cost</h3><div class="sub">Unpaid. You can change it or delete it'+(pay?", or mark it reimbursed":"")+'.</div>'+
-      '<div class="row2"><div class="field"><label class="lbl" for="eDate">Day</label><input type="date" id="eDate" value="'+esc(x.date)+'"></div>'+
-      '<div class="field"><label class="lbl" for="eAmt">Amount</label><div class="money"><span>£</span><input type="text" id="eAmt" inputmode="decimal" autocomplete="off" value="'+esc(x.amount.toFixed(2))+'"></div></div></div>'+
-      '<div class="field"><label class="lbl" for="eDesc">What was it?</label><input type="text" id="eDesc" maxlength="300" autocomplete="off" value="'+esc(x.description)+'"></div>'+
+    B.innerHTML = '<h3 tabindex="-1" autofocus>Your cost</h3><div class="sub">Not paid back yet. You can change it or delete it'+(pay?", or mark it paid back":"")+'.</div>'+costFields(x)+
       '<div class="acts"><button type="button" class="danger" data-cact="delete">Delete</button><button type="button" class="primary" data-cact="save">Save changes</button></div>'+
       (pay ? methods : '')+
       '<button type="button" class="shut" data-close>Cancel</button>';
@@ -746,8 +711,14 @@ function openCost(id){
 }
 $("costSheetBody").addEventListener("click",e=>{
   const b = e.target.closest("[data-cact]"); if (!b) return;
-  const x = state.expenses.find(z=>z.id===costId); if (!x) return;
   const act = b.dataset.cact;
+  if (act==="add"){
+    const amount = readAmount($("eAmt").value), description = $("eDesc").value.trim().slice(0,300), date = $("eDate").value;
+    if (!date || amount==null || !description){ toast(!date?"Pick a day":amount==null?"Enter an amount, e.g. 12.50":"Say what it was"); return; }
+    const n = {id:uid(),person:me,date,amount,description,status:"unpaid",reimbursedAt:null,method:null};
+    state.expenses.push(n); save(()=>api.saveExpense(n)); toast("Cost added – "+gbp(amount)); $("costSheet").close(); return;
+  }
+  const x = state.expenses.find(z=>z.id===costId); if (!x) return;
   if (act==="save"){
     const amount = readAmount($("eAmt").value), description = $("eDesc").value.trim().slice(0,300), date = $("eDate").value;
     if (!date || amount==null || !description){ toast(!date?"Pick a day":amount==null?"Enter an amount, e.g. 12.50":"Say what it was"); return; }
@@ -756,7 +727,7 @@ $("costSheetBody").addEventListener("click",e=>{
     state.expenses = state.expenses.filter(z=>z.id!==x.id); save(()=>api.deleteExpense(x.id)); toast("Cost deleted");
   } else if (act==="paid"){
     const m = b.dataset.m; Object.assign(x,{status:"reimbursed",method:m,reimbursedAt:new Date().toISOString()});
-    save(()=>api.setReimbursed(x.id,m)); toast("Marked reimbursed – "+METHODS[m].toLowerCase());
+    save(()=>api.setReimbursed(x.id,m)); toast("Marked paid back – "+METHODS[m].toLowerCase());
   } else if (act==="undo"){
     Object.assign(x,{status:"unpaid",method:null,reimbursedAt:null}); save(()=>api.setReimbursed(x.id,null)); toast("Marked as unpaid");
   }
@@ -766,13 +737,13 @@ $("costSheetBody").addEventListener("click",e=>{
 /* ---------- CSV ---------- */
 const fileWho = sel => sel==="all" ? "everyone" : sel.toLowerCase();
 function hoursCsv(){
-  const rows = historyItems(whose(hoursWho)).reverse().map(i=>[i.date,i.person,(CAT[i.cat]||CAT.other).label,i.hours,i.note]);
-  download("hangout-hours-"+fileWho(hoursWho)+"-"+tIso()+".csv", [["Date","Person","Type","Hours","Note"]].concat(rows));
+  const rows = historyItems(whose(curWho())).reverse().map(i=>[i.date,i.person,(CAT[i.cat]||CAT.other).label,i.hours,i.note]);
+  download("hangout-hours-"+fileWho(curWho())+"-"+tIso()+".csv", [["Date","Person","Type","Hours","Note"]].concat(rows));
 }
 function costCsv(){
-  const rows = state.expenses.filter(e=>whose(costWho).includes(e.person)).sort((a,b)=>a.date.localeCompare(b.date))
+  const rows = state.expenses.filter(e=>whose(curWho()).includes(e.person)).sort((a,b)=>a.date.localeCompare(b.date))
     .map(e=>[e.date,e.person,e.amount.toFixed(2),e.description,e.status==="reimbursed"?"Reimbursed":"Unpaid",e.reimbursedAt?iso(new Date(e.reimbursedAt)):"",e.method?METHODS[e.method]:""]);
-  download("hangout-costs-"+fileWho(costWho)+"-"+tIso()+".csv", [["Date","Person","Amount (GBP)","Description","Status","Reimbursed on","Method"]].concat(rows));
+  download("hangout-costs-"+fileWho(curWho())+"-"+tIso()+".csv", [["Date","Person","Amount (GBP)","Description","Status","Reimbursed on","Method"]].concat(rows));
 }
 
 /* ---------- clicks ---------- */
@@ -782,19 +753,15 @@ document.addEventListener("click",e=>{
   const o = e.target.closest("[data-open]"); if (o){ o.dataset.open==="log" ? openLog() : open(o.dataset.open); return; }
   if (e.target.closest("[data-back]")){ back(); return; }
   const sg = e.target.closest("[data-seg]");
-  if (sg){ const v = sg.dataset.v, w = sg.dataset.seg;
-    if (w==="hours"){ hoursWho = v; renderHours(); } else if (w==="hist"){ histWho = v; renderHist(); } else if (w==="pay"){ payWho = v; renderPay(); } else { costWho = v; renderCosts(); } return; }
-  const rp = e.target.closest("[data-rp]"); if (rp){ rotaOff = Math.min(0, rotaOff+Number(rp.dataset.rp)); renderRota(); return; }
-  if (e.target.closest("#hoursCsv")){ hoursCsv(); return; }
-  if (e.target.closest("#costCsv")){ costCsv(); return; }
-  if (e.target.closest("#payCsv")){ payCsv(); return; }
+  if (sg){ const v = sg.dataset.v;
+    who = v; store.set(WHO_KEY, v); if (RENDER[stack[stack.length-1]]) RENDER[stack[stack.length-1]](); return; }
+  const rp = e.target.closest("[data-rp]"); if (rp){ const d = Number(rp.dataset.rp); rotaOff = d ? rotaOff+d : 0; renderRota(); return; }
+  if (e.target.closest("#meBadge")){ openMe(); return; }
+  if (e.target.closest("[data-costnew]")){ openCost(null); return; }
   const py = e.target.closest("[data-pay]"); if (py){ openPay(py.dataset.pay); return; }
-  if (e.target.closest("[data-paynew]")){ openPay(null); return; }
   const ev = e.target.closest("[data-event]"); if (ev){ const x = (state.events||[]).find(z=>z.id===ev.dataset.event); if (x) openPicker(x.date, x.id); return; }
-  if (e.target.closest("#exportAll")){ toast("Preparing 9 CSV files…"); exportAll().catch(()=>toast("Export failed – are you online?")); return; }
   const dy = e.target.closest("[data-day]"); if (dy){ openPicker(dy.dataset.day); return; }
-  const sb = e.target.closest("[data-shift]"); if (sb){ if ($("picker").open) $("picker").close(); if (onDay(sb.dataset.shift).includes(me)) openShift(sb.dataset.shift); return; }
-  const lb = e.target.closest("[data-log]"); if (lb){ const l=state.logs.find(x=>x.id===lb.dataset.log && x.person===me); if (l) openLog({title:"Edit hours",edit:{kind:"log",id:l.id},cat:l.cat,date:l.date,hours:l.hours,note:l.note}); return; }
+  const lb = e.target.closest("[data-log]"); if (lb){ const l=state.logs.find(x=>x.id===lb.dataset.log && x.person===me); if (l) openLog({title:"Edit other work",edit:{id:l.id},cat:l.cat,date:l.date,hours:l.hours,note:l.note}); return; }
   const cb = e.target.closest("[data-cost]"); if (cb){ openCost(cb.dataset.cost); return; }
 });
 document.querySelectorAll("dialog").forEach(d=>d.addEventListener("click",e=>{ if (e.target===d) d.close(); }));

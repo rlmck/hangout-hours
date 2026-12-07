@@ -59,7 +59,7 @@ button{ cursor:pointer; border:0; background:none; padding:0; text-align:left; }
 .bar{ display:flex; justify-content:space-between; align-items:center; padding:2px 4px 0; }
 .bar b{ display:block; font-size:20px; letter-spacing:-.01em; }
 .bar div span{ display:block; color:var(--ink-2); font-size:14px; }
-.bar .me{ width:38px; height:38px; border-radius:50%; display:grid; place-items:center; font-weight:700; font-size:16px; }
+.bar .me{ text-align:center; cursor:pointer;  width:38px; height:38px; border-radius:50%; display:grid; place-items:center; font-weight:700; font-size:16px; }
 
 .next{ display:block; width:100%; background:var(--surface); border:1px solid var(--line); border-radius:22px; padding:18px 20px; }
 .next .k{ display:flex; justify-content:space-between; align-items:center; font-size:14px; color:var(--ink-2); }
@@ -80,17 +80,10 @@ button{ cursor:pointer; border:0; background:none; padding:0; text-align:left; }
 .who .evtag{ display:block; margin-top:4px; font-size:12px; font-weight:700; color:var(--c-event); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .sw{ width:10px; height:10px; border-radius:50%; flex:none; display:inline-block; }
 
-.logbtn{ display:flex; align-items:center; justify-content:center; gap:10px; width:100%; min-height:54px; border-radius:16px; background:var(--accent); color:var(--on-accent); font-weight:700; font-size:18px; }
-.logbtn svg{ width:22px; height:22px; }
-.grid{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:1fr; gap:10px; }
-.tile{ background:var(--surface); border:1px solid var(--line); border-radius:20px; padding:14px 16px 15px; display:flex; flex-direction:column; justify-content:space-between; gap:10px; min-height:124px; min-width:0; }
-.tile .th{ display:flex; align-items:center; gap:8px; color:var(--ink-2); }
-.tile .th svg{ width:20px; height:20px; flex:none; }
-.tile .t{ font-size:15px; font-weight:700; }
-.tile .chev{ margin-left:auto; font-size:20px; line-height:1; color:var(--ink-3); }
-.tile .big{ display:block; font-size:28px; font-weight:700; line-height:1.05; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.tile .s{ display:block; font-size:13px; color:var(--ink-2); margin-top:4px; line-height:1.3; min-height:2.6em; }
-.tile .big:empty::before{ content:"–"; color:var(--ink-3); }
+.owed{ display:flex; align-items:center; gap:12px; width:100%; background:var(--surface); border:1px solid var(--line); border-radius:18px; padding:14px 18px; }
+.owed small{ display:block; font-size:14px; color:var(--ink-2); }
+.owed b{ display:block; font-size:24px; line-height:1.15; }
+.owed .chev{ margin-left:auto; font-size:22px; color:var(--ink-3); }
 .status{ font-size:12px; color:var(--ink-3); text-align:center; padding-top:2px; }
 
 /* ---------- views ---------- */
@@ -132,6 +125,20 @@ button{ cursor:pointer; border:0; background:none; padding:0; text-align:left; }
 .cell.closed .n{ color:var(--ink-3); font-weight:400; }
 .cell.closed .p{ color:var(--ink-3); font-weight:400; }
 
+.mnav{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin:14px 0 10px; }
+.mnav b{ font-size:18px; }
+.mnav span{ display:block; font-size:13px; color:var(--ink-2); font-weight:400; }
+.mnav button{ width:44px; height:44px; border-radius:50%; background:var(--surface); border:1px solid var(--line); font-size:22px; text-align:center; }
+.mnav button:disabled{ opacity:.35; }
+.mnav .mid{ text-align:center; }
+.today-link{ display:block; margin:0 auto; font-size:14px; color:var(--accent); font-weight:700; text-decoration:underline; }
+details.card summary{ padding:13px 16px; font-weight:700; cursor:pointer; color:var(--ink-2); }
+details.card[open] summary{ border-bottom:1px solid var(--line); }
+.choice{ display:flex; align-items:center; gap:14px; width:100%; background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:14px 16px; margin-top:8px; }
+.choice .dot{ width:12px; height:12px; border-radius:50%; flex:none; }
+.choice b{ display:block; font-size:17px; }
+.choice small{ display:block; font-size:14px; color:var(--ink-2); }
+.choice .chev{ margin-left:auto; font-size:20px; color:var(--ink-3); }
 /* hours */
 .stats{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
 .stat{ background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:12px; }
@@ -295,16 +302,10 @@ input:disabled{ opacity:.7; }
 </main>
 
 <main class="home" id="home" hidden>
-  <header class="bar"><div><b>The Hangout</b><span id="todayLbl"></span></div><span class="me" id="meBadge"></span></header>
+  <header class="bar"><div><b>The Hangout</b><span id="todayLbl"></span></div><button type="button" class="me" id="meBadge" aria-label="You, and downloads"></button></header>
   <div id="nextWrap"></div>
   <section aria-label="Who’s on"><div class="who" id="who"></div></section>
-  <button class="logbtn" data-open="log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Log hours</button>
-  <div class="grid">
-    <button class="tile" data-open="rota"><span class="th"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg><span class="t">Rota</span><span class="chev" aria-hidden="true">›</span></span><span class="big num" id="tRota"></span><span class="s" id="tRotaS"></span></button>
-    <button class="tile" data-open="hours"><span class="th"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="t">Hours</span><span class="chev" aria-hidden="true">›</span></span><span class="big num" id="tHours"></span><span class="s" id="tHoursS"></span></button>
-    <button class="tile" data-open="pay"><span class="th"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h3"/></svg><span class="t">Pay</span><span class="chev" aria-hidden="true">›</span></span><span class="big num" id="tPay"></span><span class="s" id="tPayS"></span></button>
-    <button class="tile" data-open="costs"><span class="th"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span class="t">Costs</span><span class="chev" aria-hidden="true">›</span></span><span class="big num" id="tCosts"></span><span class="s" id="tCostsS"></span></button>
-  </div>
+  <button class="owed" id="owedLine" data-open="money"></button>
   <div class="status" id="sync">Loading…</div>
 </main>
 
@@ -312,44 +313,30 @@ input:disabled{ opacity:.7; }
   <div class="tabs">
     <button type="button" class="tab" data-tab="home" aria-current="page"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg></span>Home</button>
     <button type="button" class="tab" data-tab="rota"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg></span>Rota</button>
-    <button type="button" class="tab add" data-tab="log"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>Log hours</button>
+    <button type="button" class="tab add" data-tab="add"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>Add</button>
     <button type="button" class="tab" data-tab="hours"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>Hours</button>
-    <button type="button" class="tab" data-tab="pay"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h3"/></svg></span>Pay</button>
+    <button type="button" class="tab" data-tab="money"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h3"/></svg></span>Money</button>
   </div>
 </nav>
 
 <section class="view" id="v-rota" aria-label="Rota"><div class="vh"><button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Rota</h2></div><div class="vb" id="rotaBody"></div></section>
 <section class="view" id="v-hours" aria-label="Hours"><div class="vh"><button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Hours</h2></div><div class="vb" id="hoursBody"></div></section>
-<section class="view" id="v-history" aria-label="History"><div class="vh"><button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><h2>History</h2></div><div class="vb" id="histBody"></div></section>
-<section class="view" id="v-costs" aria-label="Costs"><div class="vh"><button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Costs</h2></div>
-  <div class="vb">
-    <form class="card addcost" id="costForm" novalidate>
-      <div class="row2">
-        <div class="field"><label class="lbl" for="cDate">Day</label><input type="date" id="cDate"></div>
-        <div class="field"><label class="lbl" for="cAmt">Amount</label><div class="money"><span>£</span><input type="text" id="cAmt" inputmode="decimal" autocomplete="off" placeholder="0.00"></div></div>
-      </div>
-      <div class="field"><label class="lbl" for="cDesc">What was it?</label><input type="text" id="cDesc" maxlength="300" autocomplete="off" placeholder="e.g. Chalk, screws, printer paper"></div>
-      <button type="submit" class="primary" style="width:100%">Add cost</button>
-    </form>
-    <div id="costBody"></div>
-  </div>
-</section>
-<section class="view" id="v-pay" aria-label="Pay"><div class="vh"><button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Pay</h2></div>
-  <div class="vb" id="payBody"></div>
-</section>
-<section class="view" id="v-log" aria-label="Log hours"><div class="vh"><button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="logTitle">Log hours</h2></div>
+<section class="view" id="v-money" aria-label="Money"><div class="vh"><button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Money</h2></div><div class="vb" id="moneyBody"></div></section>
+<section class="view" id="v-log" aria-label="Log hours"><div class="vh"><button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="logTitle">Log other work</h2></div>
   <form class="vb" id="form" novalidate>
     <div class="field"><label class="lbl" for="fDate">Day</label><input type="date" id="fDate"></div>
-    <div class="field"><span class="lbl">What was it?</span><div class="chips" id="fCats"></div></div>
+    <div class="field"><span class="lbl">What was it?</span><div class="chips" id="fCats"></div><p class="auto">Unpaid work, counted as sweat equity. Shifts and events go on the rota.</p></div>
     <div class="field"><label class="lbl" for="fHours">Hours</label>
       <div class="step"><button type="button" id="minus" aria-label="Half an hour less">−</button><input type="number" id="fHours" inputmode="decimal" step="0.25" min="0" max="24"><button type="button" id="plus" aria-label="Half an hour more">+</button></div>
-      <div class="quick" id="quick"></div><div class="auto" id="auto"></div></div>
+      <div class="quick" id="quick"></div></div>
     <div class="field"><label class="lbl" for="fNote">Note</label><textarea id="fNote" maxlength="500" placeholder="What you did"></textarea></div>
     <div class="acts"><button type="button" class="danger" id="del" hidden>Delete</button><button type="submit" class="primary" id="save">Log hours</button></div>
   </form>
 </section>
 
 <dialog id="picker"><div class="sheet"><h3 id="pickTitle" tabindex="-1" autofocus></h3><div class="sub" id="pickSub"></div><div id="pickTop"></div><div class="lbl" id="pickLbl" style="margin-top:6px"></div><div class="pick" id="pickBtns"></div><div id="pickMore"></div><p class="hint" id="pickHint"></p><button type="button" class="shut" data-close>Done</button></div></dialog>
+<dialog id="addSheet"><div class="sheet" id="addSheetBody"></div></dialog>
+<dialog id="meSheet"><div class="sheet" id="meSheetBody"></div></dialog>
 <dialog id="paySheet"><div class="sheet" id="paySheetBody"></div></dialog>
 <dialog id="costSheet"><div class="sheet" id="costSheetBody"></div></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
